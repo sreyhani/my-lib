@@ -25,15 +25,24 @@ npm run dev      # http://localhost:5173
 
 ## Covers and spines
 
-Covers come from [Open Library](https://openlibrary.org) (free, no key). With
-an ISBN the app looks up your exact edition; otherwise it searches by title
-and author. Open Library sometimes also provides the real page count and
-dimensions, which set the book's 3D size.
+Covers come from [Open Library](https://openlibrary.org) first, then
+[Google Books](https://books.google.com), which has more Persian and other
+non-English editions. Neither needs a key. With an ISBN the app looks for your
+exact edition; otherwise it searches by title and author. Open Library
+sometimes also provides the real page count and dimensions, which set the
+book's 3D size.
+
+When nothing is found, pick the book → **Choose or paste a cover**: search
+both sources, browse every edition, or copy a cover image from any website
+(right-click → *Copy image*) and press Ctrl+V.
 
 No public database has spine images, so each spine is designed from the
 cover's main colour with the title and author. For a perfect match, upload a
-photo of the real spine (book panel → *Cover & spine*). You can also upload a
-cover photo or pick a spine colour there.
+photo of the real spine (book panel → *Cover & spine*).
+
+Persian (and other right-to-left) books are bound on the right, so they are
+mirrored: the front cover faces the other way on the shelf and the spine
+lettering is turned accordingly. Persian text uses the Vazirmatn font.
 
 ## Import from Goodreads
 

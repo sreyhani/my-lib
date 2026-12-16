@@ -3,7 +3,10 @@ import { createScene, shelfInfo, DESK, CASE_D, SPINE_Z, SHELF_CLEARANCE } from '
 import { BookObject } from './books.js';
 import * as store from './store.js';
 
+// Lying flat, cover up: turn +x (or -x for right-to-left books) to face the ceiling.
 const LYING = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), Math.PI / 2);
+const LYING_RTL = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), -Math.PI / 2);
+const lying = (obj) => (obj.rtl ? LYING_RTL : LYING);
 const UP = new THREE.Vector3(0, 1, 0);
 const yaw = (a) => new THREE.Quaternion().setFromAxisAngle(UP, a);
 
@@ -122,7 +125,7 @@ export class Library3D {
       const s = obj.size;
       const base = this.stackTop(x, z, s);
       obj.target.pos.set(x, base + s.t / 2 + (b.id === this.hoverId ? 0.01 : 0), z);
-      obj.target.quat.copy(yaw(rotY)).multiply(LYING);
+      obj.target.quat.copy(yaw(rotY)).multiply(lying(obj));
       this.deskPlaced.push({ x, z, r: Math.max(s.h, s.d) / 2, top: base + s.t });
     }
     this.dirty = false;
@@ -261,7 +264,7 @@ export class Library3D {
       const z = THREE.MathUtils.clamp(hit.point.z, DESK.z0 + 0.29, DESK.z1 - 0.12);
       preview = { kind, x, z };
       obj.target.pos.set(x, this.stackTop(x, z, s) + s.t / 2 + 0.05, z);
-      obj.target.quat.copy(yaw(this.drag.rotY)).multiply(LYING);
+      obj.target.quat.copy(yaw(this.drag.rotY)).multiply(lying(obj));
     } else {
       // In the air, in front of the shelves.
       this.raycaster.setFromCamera(this.ndc(e), this.camera);
@@ -318,7 +321,7 @@ export class Library3D {
         obj.target.quat
           .copy(cam.quaternion)
           .multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(0.14, 0, 0)))
-          .multiply(yaw(-1.2 + this.inspectYaw));
+          .multiply(yaw((obj.rtl ? 1.2 : -1.2) + this.inspectYaw));
       }
     }
 

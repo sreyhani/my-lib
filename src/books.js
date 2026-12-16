@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { bookSize, hash } from './store.js';
+import { bookSize, hash, isRtlBook } from './store.js';
 import { coverSrc, loadImage } from './covers.js';
 import {
   spineCanvas,
@@ -44,7 +44,8 @@ export class BookObject {
     const size = bookSize(book);
     this.size = size;
     const color = book.spineColor || book.autoColor || fallbackColor(book);
-    const sig = JSON.stringify([book.title, book.author, color, coverSrc(book), book.spineImage.length, book.spineImage.slice(-40), size]);
+    this.rtl = isRtlBook(book);
+    const sig = JSON.stringify([book.title, book.author, color, coverSrc(book), book.spineImage.length, book.spineImage.slice(-40), size, this.rtl]);
     if (sig !== this.sig) {
       this.sig = sig;
       this.build(book, size, color);
@@ -68,6 +69,9 @@ export class BookObject {
     this.mesh.scale.set(size.t, size.h, size.d);
 
     const [cover, back, top, bottom, spine, fore] = this.mats;
+    // Box faces: +x, -x, +y, -y, +z (spine), -z. A right-to-left book's front
+    // cover is on the -x side, so the cover and back swap faces.
+    this.mesh.material = this.rtl ? [back, cover, top, bottom, spine, fore] : [cover, back, top, bottom, spine, fore];
     const setMap = (mat, tex) => {
       mat.map?.dispose();
       mat.map = tex;
@@ -88,7 +92,7 @@ export class BookObject {
 
     // Placeholder spine/cover straight away; photos replace them when loaded.
     setMap(spine, toTexture(spineCanvas(book, size, color), this.renderer));
-    setMap(cover, toTexture(generatedCover(book, color), this.renderer));
+    setMap(cover, toTexture(generatedCover(book, color, this.rtl), this.renderer));
 
     if (book.spineImage) {
       loadImage(book.spineImage).then((img) => {
@@ -104,7 +108,7 @@ export class BookObject {
       if (!img || token !== this.token) return;
       const [cover] = this.mats;
       cover.map?.dispose();
-      cover.map = toTexture(photoCoverCanvas(img), this.renderer);
+      cover.map = toTexture(photoCoverCanvas(img, this.rtl), this.renderer);
       cover.needsUpdate = true;
       // Learn the spine colour and true proportions from the cover, once.
       const patch = {};
@@ -141,8 +145,9 @@ export class BookObject {
         new THREE.MeshStandardMaterial({ color: m.color, roughness: 0.8 }),
       );
       strip.castShadow = true;
-      // Page 1 sits by the front cover (+x), the last page by the back cover.
-      const x = THREE.MathUtils.clamp(size.t / 2 - frac * size.t, -size.t / 2 + 0.002, size.t / 2 - 0.002);
+      // Page 1 sits by the front cover (+x, or -x for right-to-left books).
+      const side = isRtlBook(book) ? -1 : 1;
+      const x = THREE.MathUtils.clamp(side * (size.t / 2 - frac * size.t), -size.t / 2 + 0.002, size.t / 2 - 0.002);
       const z = -size.d * 0.32 + r * size.d * 0.45;
       strip.position.set(x, size.h / 2 + BOOKMARK_OUT - BOOKMARK_LEN / 2, z);
       // Slightly askew, the way real bookmarks sit, so they catch the eye from the front.

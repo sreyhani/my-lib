@@ -1,7 +1,12 @@
-// Real covers (and sometimes real sizes) from Open Library — free, no API key.
-// Lookups are queued gently so a big Goodreads import doesn't hammer the API.
+// Real covers (and sometimes real sizes): Open Library first, then Google
+// Books, which knows more Persian and other non-English editions. Both are
+// free and need no key. Lookups are queued gently so a big Goodreads import
+// doesn't hammer them.
 
 const OL = 'https://openlibrary.org';
+const GB = 'https://www.googleapis.com/books/v1/volumes';
+const RTL_SCRIPT = /[\u0590-\u08FF\uFB1D-\uFDFF\uFE70-\uFEFF]/;
+const LATIN = /[a-z]/i;
 
 export function coverSrc(book, size = 'M') {
   if (book.coverUrl) return book.coverUrl;
@@ -66,6 +71,8 @@ export function titleMatches(found = '', wanted = '') {
 }
 
 const authorMatches = (names = [], last) => !!last && names.some((n) => norm(n).split(' ').includes(last));
+/** True when the author is written in another script there (e.g. Latin on Goodreads, Persian on Google). */
+const otherScript = (names = [], last) => !!names.length && LATIN.test(last) && !names.some((n) => LATIN.test(n));
 
 const SEARCH_FIELDS = 'key,title,author_name,cover_i,number_of_pages_median,first_publish_year,edition_count';
 
@@ -95,7 +102,7 @@ async function searchBest(book) {
     for (const d of await search(params)) {
       if (!d.cover_i) continue;
       const t = titleMatches(d.title, book.title);
-      const a = authorMatches(d.author_name, last);
+      const a = authorMatches(d.author_name, last) || otherScript(d.author_name, last);
       if ((needTitle && !t) || (needAuthor && last && !a)) continue;
       const score = (t ? 2 : 0) + (a ? 1 : 0);
       if (score > bestScore) [best, bestScore] = [d, score];
@@ -155,7 +162,90 @@ export function parseDimensions(s) {
 }
 
 /** Bump when the lookup gets smarter: books it missed before are tried again. */
-export const LOOKUP_VERSION = 3;
+export const LOOKUP_VERSION = 4;
+
+// ---------- Google Books ----------
+
+async function googleSearch(q, max = 10) {
+  const params = new URLSearchParams({ q, maxResults: String(max), printType: 'books' });
+  return (await getJson(`${GB}?${params}`))?.items || [];
+}
+
+/** Candidate image URLs for a Google Books volume, largest first. */
+export function googleCoverUrls(item) {
+  const links = item.volumeInfo?.imageLinks;
+  const raw = links?.thumbnail || links?.smallThumbnail;
+  if (!raw) return [];
+  const base = raw.replace(/^http:/, 'https:').replace(/&edge=curl/, '');
+  return [base.replace(/&zoom=\d/, '&zoom=1') + '&fife=w480-h720', base];
+}
+
+const fullTitle = (vi = {}) => (vi.subtitle ? `${vi.title}: ${vi.subtitle}` : vi.title || '');
+
+/** The first URL the browser may use as a texture (CORS) and that is a real picture. */
+async function usableUrl(urls) {
+  for (const url of urls) if (await canUseImage(url)) return url;
+  return null;
+}
+
+export async function canUseImage(url) {
+  const img = await loadImage(url);
+  if (!img || img.naturalWidth < 60) return false; // missing, or a "no image" stub
+  try {
+    const c = document.createElement('canvas');
+    c.width = c.height = 1;
+    const ctx = c.getContext('2d');
+    ctx.drawImage(img, 0, 0, 1, 1);
+    ctx.getImageData(0, 0, 1, 1); // throws if the site doesn't allow it
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Best Google Books match with a usable cover: { url, pages, year } or null. */
+async function googleBest(book) {
+  const short = shortTitle(book.title);
+  const last = lastName(book.author);
+  const rtl = RTL_SCRIPT.test(book.title);
+  const attempts = [
+    book.isbn && { q: `isbn:${book.isbn}` },
+    { q: `intitle:${short}${last && !rtl ? ` inauthor:${last}` : ''}`, needTitle: true },
+    { q: `intitle:${short}`, needTitle: true, needAuthor: true },
+  ].filter(Boolean);
+  const tried = new Set();
+  for (const { q, needTitle, needAuthor } of attempts) {
+    if (tried.has(q)) continue;
+    tried.add(q);
+    for (const item of await googleSearch(q)) {
+      const vi = item.volumeInfo || {};
+      const t = titleMatches(vi.title, book.title) || titleMatches(fullTitle(vi), book.title);
+      const a = authorMatches(vi.authors, last) || otherScript(vi.authors, last);
+      if ((needTitle && !t) || (needAuthor && last && !a)) continue;
+      const url = await usableUrl(googleCoverUrls(item));
+      if (url) return { url, pages: vi.pageCount || null, year: parseInt(vi.publishedDate, 10) || null };
+    }
+  }
+  return null;
+}
+
+/** Google Books results for the cover picker (shown as plain images; checked when chosen). */
+export async function searchGoogleCovers(query) {
+  const items = await googleSearch(query, 20);
+  return items
+    .map((item) => ({
+      url: googleCoverUrls(item)[0],
+      urls: googleCoverUrls(item),
+      title: fullTitle(item.volumeInfo),
+      author: item.volumeInfo?.authors?.[0] || '',
+      year: (item.volumeInfo?.publishedDate || '').slice(0, 4),
+      pages: item.volumeInfo?.pageCount || null,
+    }))
+    .filter((r) => r.url);
+}
+
+/** For the picker: the first of these Google URLs the app can actually use. */
+export const firstUsable = usableUrl;
 
 /** Returns a patch for the book: always sets coverId (0 = nothing found), or null on network trouble. */
 export async function lookupBook(book) {
@@ -187,6 +277,15 @@ export async function lookupBook(book) {
         if (!book.year && hit.first_publish_year) patch.year = hit.first_publish_year;
       }
     }
+    if (!patch.coverId && book.title) {
+      const g = await googleBest(book);
+      if (g) {
+        patch.coverUrl = g.url;
+        if (!book.pages && !patch.pages && g.pages) patch.pages = g.pages;
+        if (!book.year && g.year) patch.year = g.year;
+      }
+    }
+    if (!patch.coverId && !patch.coverUrl) console.info(`[covers] nothing found for “${book.title}” on Open Library or Google Books`);
   } catch (err) {
     console.warn('Open Library lookup failed for', book.title, err);
     return null; // network trouble: try again next visit

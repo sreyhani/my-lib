@@ -143,6 +143,16 @@ function normalize(data) {
   return lib;
 }
 
+// ---------- right-to-left books ----------
+
+const RTL_SCRIPT = /[\u0590-\u08FF\uFB1D-\uFDFF\uFE70-\uFEFF]/;
+export const isRtlText = (s = '') => RTL_SCRIPT.test(s);
+/**
+ * Persian, Arabic and Hebrew books are bound on the right: on a shelf their
+ * front cover faces the other way and their spine lettering runs differently.
+ */
+export const isRtlBook = (book) => isRtlText(book.title);
+
 // ---------- book sizes & shelf space ----------
 
 export const SHELF_INNER_WIDTH = 0.856;

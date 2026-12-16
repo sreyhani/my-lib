@@ -1,3 +1,4 @@
+import '@fontsource-variable/vazirmatn';
 import './style.css';
 import * as store from './store.js';
 import { Library3D } from './library3d.js';
@@ -38,4 +39,11 @@ store.onChange((detail) => {
   findMissingCovers();
 });
 
-store.load();
+// Spines and covers are drawn once into textures, so the Persian font must be
+// ready first; give up waiting after a few seconds rather than show nothing.
+const fontsReady = Promise.all(
+  ['400 32px "Vazirmatn Variable"', '700 32px "Vazirmatn Variable"'].map((f) => document.fonts.load(f, 'کتاب Book')),
+);
+Promise.race([fontsReady, new Promise((r) => setTimeout(r, 3000))])
+  .catch(() => {})
+  .then(() => store.load());

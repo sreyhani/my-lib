@@ -5,8 +5,9 @@
   --ink-soft: #6d5c4b;
   --accent: #7b2d26;
   --line: #d8ccb6;
-  --serif: Georgia, 'Iowan Old Style', 'Palatino Linotype', 'Times New Roman', serif;
-  --sans: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  /* Latin text in classic faces; Persian falls through to Vazirmatn. */
+  --serif: Georgia, 'Vazirmatn Variable', 'Iowan Old Style', 'Palatino Linotype', serif;
+  --sans: 'Vazirmatn Variable', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
 }
 
 * {
@@ -545,6 +546,14 @@ kbd {
   border-bottom-width: 2px;
   border-radius: 4px;
   background: #fff;
+}
+
+.picker-h {
+  margin: 18px 0 10px;
+  font-size: 12px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--ink-soft);
 }
 
 .cover-tile .link {

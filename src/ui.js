@@ -1,5 +1,5 @@
 import * as store from './store.js';
-import { fileToDataUrl, searchCovers, editionCovers, cleanTitle, LOOKUP_VERSION } from './covers.js';
+import { fileToDataUrl, searchCovers, searchGoogleCovers, firstUsable, editionCovers, cleanTitle, LOOKUP_VERSION } from './covers.js';
 import { parseGoodreads } from './goodreads.js';
 import { fallbackColor } from './textures.js';
 
@@ -73,8 +73,8 @@ export function createUI({ lib3d }) {
       .sort((a, b) => (parseInt(a.page, 10) || 0) - (parseInt(b.page, 10) || 0));
     panel.innerHTML = `
       <button class="close" data-act="close" aria-label="Put the book back">×</button>
-      <textarea class="title-input" rows="1" data-f="title" aria-label="Title">${esc(book.title)}</textarea>
-      <input class="author-input" data-f="author" value="${esc(book.author)}" placeholder="Author" aria-label="Author" />
+      <textarea class="title-input" dir="auto" rows="1" data-f="title" aria-label="Title">${esc(book.title)}</textarea>
+      <input class="author-input" dir="auto" data-f="author" value="${esc(book.author)}" placeholder="Author" aria-label="Author" />
       ${
         book.coverId === 0 && !book.coverUrl && book.lookupVersion >= LOOKUP_VERSION
           ? `<div class="notice">No cover found automatically. <button class="link" data-act="choose-cover">Choose or paste a cover</button>.</div>`
@@ -107,7 +107,7 @@ export function createUI({ lib3d }) {
                   .map(
                     (m) => `<button class="mark" data-mark="${m.id}">
                       <span class="ribbon" style="background:${esc(m.color)}"></span>
-                      <span><span class="snippet">${esc(m.text)}</span>${m.page ? `<div class="page">p. ${esc(m.page)}</div>` : ''}</span>
+                      <span><span class="snippet" dir="auto">${esc(m.text)}</span>${m.page ? `<div class="page">p. ${esc(m.page)}</div>` : ''}</span>
                     </button>`,
                   )
                   .join('')
@@ -118,10 +118,10 @@ export function createUI({ lib3d }) {
       </div>
 
       <div class="section">
-        <label class="field">Notes<textarea rows="3" data-f="notes" placeholder="Your thoughts…">${esc(book.notes)}</textarea></label>
+        <label class="field">Notes<textarea rows="3" dir="auto" data-f="notes" placeholder="Your thoughts…">${esc(book.notes)}</textarea></label>
       </div>
 
-      ${book.review ? `<details><summary>My Goodreads review</summary><div class="review">${esc(book.review)}</div></details>` : ''}
+      ${book.review ? `<details><summary>My Goodreads review</summary><div class="review" dir="auto">${esc(book.review)}</div></details>` : ''}
 
       <details>
         <summary>Book details</summary>
@@ -146,7 +146,7 @@ export function createUI({ lib3d }) {
         </div>
         <div class="row">
           <label class="file-btn">Cover photo…<input type="file" accept="image/*" data-upload="cover" /></label>
-          ${book.coverUrl ? '<button data-act="clear-cover">Remove photo</button>' : ''}
+          ${book.coverUrl ? '<button data-act="clear-cover">Remove this cover</button>' : ''}
         </div>
         <div class="row">
           <button data-act="choose-cover">Choose a cover…</button>
@@ -267,9 +267,9 @@ export function createUI({ lib3d }) {
       const mark = marks[i];
       m.set(`
         <div class="tab" style="background:${esc(mark.color)}"></div>
-        <blockquote>${esc(mark.text)}</blockquote>
-        ${mark.note ? `<div class="note">${esc(mark.note)}</div>` : ''}
-        <div class="source">— ${esc(book.title)}${book.author ? `, ${esc(book.author)}` : ''}${mark.page ? ` · p. ${esc(mark.page)}` : ''}</div>
+        <blockquote dir="auto">${esc(mark.text)}</blockquote>
+        ${mark.note ? `<div class="note" dir="auto">${esc(mark.note)}</div>` : ''}
+        <div class="source" dir="auto">— ${esc(book.title)}${book.author ? `, ${esc(book.author)}` : ''}${mark.page ? ` · p. ${esc(mark.page)}` : ''}</div>
         <div class="buttons">
           ${marks.length > 1 ? `<button data-go="-1" aria-label="Previous bookmark">←</button><span class="empty">${i + 1} / ${marks.length}</span><button data-go="1" aria-label="Next bookmark">→</button>` : ''}
           <span style="flex:1"></span>
@@ -302,12 +302,12 @@ export function createUI({ lib3d }) {
     const m = modal(`
       <h3>${mark ? 'Edit bookmark' : 'New bookmark'}</h3>
       <div class="empty" style="margin:-8px 0 14px">${esc(book.title)}</div>
-      <label class="field">The passage you marked<textarea rows="6" data-k="text" autofocus>${esc(mark?.text || '')}</textarea></label>
+      <label class="field">The passage you marked<textarea rows="6" dir="auto" data-k="text" autofocus>${esc(mark?.text || '')}</textarea></label>
       <div class="grid2">
         <label class="field">Page<input data-k="page" inputmode="numeric" value="${esc(mark?.page || '')}" /></label>
         <div class="field">Colour<div class="swatches">${store.BOOKMARK_COLORS.map((c) => `<button data-c="${c}" style="background:${c}" class="${c === color ? 'on' : ''}" aria-label="Colour ${c}"></button>`).join('')}</div></div>
       </div>
-      <label class="field">Your note (optional)<textarea rows="2" data-k="note">${esc(mark?.note || '')}</textarea></label>
+      <label class="field">Your note (optional)<textarea rows="2" dir="auto" data-k="note">${esc(mark?.note || '')}</textarea></label>
       <div class="buttons"><button data-act="cancel">Cancel</button><button class="primary" data-act="save">Save bookmark</button></div>
     `);
     m.box.addEventListener('click', (e) => {
@@ -334,10 +334,10 @@ export function createUI({ lib3d }) {
       `
       <h3>Choose a cover</h3>
       <form class="row picker-search">
-        <input type="search" value="${esc(`${cleanTitle(book.title)} ${book.author}`.trim())}" aria-label="Search Open Library" />
+        <input type="search" dir="auto" value="${esc(`${cleanTitle(book.title)} ${book.author}`.trim())}" aria-label="Search for covers" />
         <button class="primary">Search</button>
       </form>
-      <div class="picker-body"><div class="empty">Searching Open Library…</div></div>
+      <div class="picker-body"></div>
       <div class="paste-zone">
         <b>Not here?</b> Find the cover on any website (Goodreads, a bookshop, the publisher),
         right-click it and choose <b>Copy image</b>, then press <kbd>Ctrl</kbd>+<kbd>V</kbd>
@@ -375,35 +375,44 @@ export function createUI({ lib3d }) {
     const body = m.box.querySelector('.picker-body');
     const input = m.box.querySelector('input');
     let results = [];
+    let lastQuery = '';
 
+    const olSrc = (id) => `https://covers.openlibrary.org/b/id/${id}-M.jpg`;
     const tile = (r, i, extra) => `
       <button class="cover-tile" data-i="${i}" title="Use this cover">
-        <img src="https://covers.openlibrary.org/b/id/${r.coverId}-M.jpg" alt="" loading="lazy" />
-        <span class="cap"><b>${esc(r.title || '')}</b>${extra}</span>
+        <img src="${esc(r.src)}" alt="" loading="lazy" referrerpolicy="no-referrer" />
+        <span class="cap" dir="auto"><b>${esc(r.title || '')}</b>${extra}</span>
       </button>`;
+    const grid = (from, to, caption) =>
+      `<div class="cover-grid">${results
+        .slice(from, to)
+        .map((r, k) => tile(r, from + k, caption(r, from + k)))
+        .join('')}</div>`;
 
     async function showResults(query) {
-      body.innerHTML = '<div class="empty">Searching Open Library…</div>';
-      try {
-        results = await searchCovers(query);
-      } catch {
-        body.innerHTML = '<div class="empty">Open Library could not be reached. Try again in a moment.</div>';
-        return;
-      }
-      body.innerHTML = results.length
-        ? `<p class="empty">Click a cover to use it, or “editions” to see every edition's cover and find your copy.</p>
-           <div class="cover-grid">${results
-             .map((r, i) =>
-               tile(
-                 r,
-                 i,
-                 `${esc(r.author)}${r.year ? ` · ${r.year}` : ''}${
-                   r.editions > 1 ? `<span class="link" data-editions="${i}">${r.editions} editions</span>` : ''
-                 }`,
-               ),
-             )
-             .join('')}</div>`
-        : '<div class="empty">No covers found. Try fewer words, the original title, or just the author.</div>';
+      lastQuery = query;
+      body.innerHTML = '<div class="empty">Searching Open Library and Google Books…</div>';
+      const [ol, gb] = await Promise.all([searchCovers(query).catch(() => null), searchGoogleCovers(query).catch(() => null)]);
+      if (query !== lastQuery) return; // a newer search started
+      const olRes = (ol || []).map((r) => ({ ...r, src: olSrc(r.coverId), source: 'ol' }));
+      const gbRes = (gb || []).map((r) => ({ ...r, src: r.url, source: 'gb' }));
+      results = [...olRes, ...gbRes];
+      const n = olRes.length;
+      const section = (title, count, failed, html) =>
+        `<h4 class="picker-h">${title}</h4>${
+          failed ? '<div class="empty">Could not be reached. Try again in a moment.</div>' : count ? html : '<div class="empty">No covers found.</div>'
+        }`;
+      body.innerHTML =
+        '<p class="empty">Click a cover to use it. “Editions” shows every edition\'s cover, to find your copy.</p>' +
+        section(
+          'Open Library',
+          n,
+          !ol,
+          grid(0, n, (r, i) =>
+            `${esc(r.author)}${r.year ? ` · ${r.year}` : ''}${r.editions > 1 ? `<span class="link" data-editions="${i}">${r.editions} editions</span>` : ''}`,
+          ),
+        ) +
+        section('Google Books', gbRes.length, !gb, grid(n, results.length, (r) => `${esc(r.author)}${r.year ? ` · ${r.year}` : ''}`));
     }
 
     async function showEditions(r) {
@@ -414,16 +423,33 @@ export function createUI({ lib3d }) {
       } catch {
         /* shown as empty below */
       }
-      results = eds;
+      results = eds.map((e) => ({ ...e, src: olSrc(e.coverId), source: 'ol' }));
       body.innerHTML = `
         <p><button class="link" data-act="back">← Back to results</button></p>
         ${
-          eds.length
-            ? `<div class="cover-grid">${eds
-                .map((e, i) => tile(e, i, `${esc(e.publisher)}${e.year ? ` · ${e.year}` : ''}${e.pages ? ` · ${e.pages} p.` : ''}`))
-                .join('')}</div>`
+          results.length
+            ? grid(0, results.length, (e) => `${esc(e.publisher)}${e.year ? ` · ${e.year}` : ''}${e.pages ? ` · ${e.pages} p.` : ''}`)
             : '<div class="empty">No edition photos for this book.</div>'
         }`;
+    }
+
+    async function choose(r) {
+      const patch = { coverUrl: '', coverId: 0, autoColor: '', coverAspect: null, lookupVersion: LOOKUP_VERSION };
+      if (r.source === 'ol') patch.coverId = r.coverId;
+      else {
+        toast('Checking that image…');
+        const url = await firstUsable(r.urls);
+        if (!url) {
+          toast("Google won't let the app use this image directly. Right-click it, choose Copy image, then press Ctrl+V here.");
+          return;
+        }
+        patch.coverUrl = url;
+      }
+      if (r.pages && !book.pages) patch.pages = r.pages;
+      if (r.dimensions) patch.dimensions = r.dimensions;
+      store.updateBook(bookId, patch);
+      m.close();
+      toast('Cover updated.');
     }
 
     m.box.querySelector('form').addEventListener('submit', (e) => {
@@ -436,14 +462,7 @@ export function createUI({ lib3d }) {
       const ed = e.target.closest('[data-editions]');
       if (ed) return showEditions(results[Number(ed.dataset.editions)]);
       const t = e.target.closest('.cover-tile');
-      if (!t) return;
-      const r = results[Number(t.dataset.i)];
-      const patch = { coverId: r.coverId, coverUrl: '', autoColor: '', coverAspect: null, lookupVersion: LOOKUP_VERSION };
-      if (r.pages && !book.pages) patch.pages = r.pages;
-      if (r.dimensions) patch.dimensions = r.dimensions;
-      store.updateBook(bookId, patch);
-      m.close();
-      toast('Cover updated.');
+      if (t) choose(results[Number(t.dataset.i)]);
     });
     showResults(input.value.trim());
   }
@@ -453,8 +472,8 @@ export function createUI({ lib3d }) {
   function addBookDialog() {
     const m = modal(`
       <h3>Add a book</h3>
-      <label class="field">Title<input data-k="title" autofocus /></label>
-      <label class="field">Author<input data-k="author" /></label>
+      <label class="field">Title<input dir="auto" data-k="title" autofocus /></label>
+      <label class="field">Author<input dir="auto" data-k="author" /></label>
       <div class="grid2">
         <label class="field">ISBN (optional)<input data-k="isbn" inputmode="numeric" /></label>
         <label class="field">Pages (optional)<input data-k="pages" type="number" min="1" /></label>

@@ -1,9 +1,12 @@
 import * as THREE from 'three';
-import { hash } from './store.js';
+import { hash, isRtlText } from './store.js';
 import { shortTitle, cleanTitle } from './covers.js';
 
-const SERIF = 'Georgia, "Iowan Old Style", "Palatino Linotype", "Times New Roman", "Liberation Serif", serif';
-const SANS = '"Gill Sans", "Avenir Next", "Segoe UI", "Helvetica Neue", Arial, sans-serif';
+// Latin text keeps its classic book faces; Persian/Arabic letters fall through
+// to Vazirmatn (Georgia, Gill Sans and Avenir have no Arabic-script glyphs).
+export const PERSIAN_FONT = '"Vazirmatn Variable"';
+const SERIF = `Georgia, ${PERSIAN_FONT}, "Iowan Old Style", "Palatino Linotype", "Times New Roman", serif`;
+const SANS = `"Gill Sans", "Avenir Next", ${PERSIAN_FONT}, "Segoe UI", "Helvetica Neue", Arial, sans-serif`;
 
 const PALETTE = ['#7b2d26', '#1f3a5f', '#2f5233', '#c9a227', '#e8dcc4', '#2b2b2b', '#1d5c63', '#b5542c', '#5b3a6b', '#8a8f5c', '#d9cbb0', '#3d1f1a'];
 
@@ -107,11 +110,16 @@ function fitLines(ctx, text, maxLen, maxSize, minSize, maxLines, font, twoLineMa
 /** Draws text along the spine, reading top to bottom, centred at (cx, cy). */
 function spineText(ctx, text, cx, cy, maxLen, maxThick, opts) {
   const { font, color, maxLines = 1 } = opts;
+  const rtl = isRtlText(text);
   const max = Math.min(maxThick * (maxLines > 1 ? 0.62 : 0.56), 120);
   const fit = fitLines(ctx, text, maxLen, max, Math.max(9, maxThick * 0.2), maxLines, font, Math.min(maxThick * 0.4, 90));
   ctx.save();
   ctx.translate(cx, cy);
-  ctx.rotate(Math.PI / 2);
+  // Left-to-right spines read top to bottom with letters leaning right; a
+  // right-to-left book is bound on the other side, so its lettering is turned
+  // the other way (still starting at the top).
+  ctx.rotate(rtl ? -Math.PI / 2 : Math.PI / 2);
+  ctx.direction = rtl ? 'rtl' : 'ltr';
   ctx.font = font(fit.size);
   ctx.fillStyle = color;
   ctx.textAlign = 'center';
@@ -220,7 +228,7 @@ export function photoSpineCanvas(img) {
 // ---------- covers ----------
 
 /** A designed cover for books Open Library has no image for. */
-export function generatedCover(book, color) {
+export function generatedCover(book, color, rtl = false) {
   const W = 400;
   const H = 600;
   const [c, ctx] = canvas(W, H);
@@ -237,6 +245,7 @@ export function generatedCover(book, color) {
   ctx.globalAlpha = 1;
   ctx.fillStyle = ink;
   ctx.textAlign = 'center';
+  ctx.direction = rtl ? 'rtl' : 'ltr';
 
   const words = (cleanTitle(book.title) || book.title).split(/\s+/);
   const lines = [];
@@ -253,26 +262,27 @@ export function generatedCover(book, color) {
   lines.slice(0, 6).forEach((l, i) => ctx.fillText(l, W / 2, 170 + i * 50));
   ctx.font = `italic 24px ${SERIF}`;
   ctx.fillText(book.author || '', W / 2, H - 80);
-  // Gentle spine-side hinge shadow.
-  const g = ctx.createLinearGradient(0, 0, 30, 0);
-  g.addColorStop(0, 'rgba(0,0,0,0.35)');
-  g.addColorStop(1, 'rgba(0,0,0,0)');
-  ctx.fillStyle = g;
-  ctx.fillRect(0, 0, 30, H);
+  hinge(ctx, W, H, 30, 0.35, rtl);
   return c;
 }
 
+/** A soft shadow along the bound edge: the left for most books, the right for RTL ones. */
+function hinge(ctx, W, H, width, alpha, rtl) {
+  const x0 = rtl ? W : 0;
+  const g = ctx.createLinearGradient(x0, 0, rtl ? W - width : width, 0);
+  g.addColorStop(0, `rgba(0,0,0,${alpha})`);
+  g.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx.fillStyle = g;
+  ctx.fillRect(rtl ? W - width : 0, 0, width, H);
+}
+
 /** Cover photo with a slight hinge shadow near the spine. */
-export function photoCoverCanvas(img) {
+export function photoCoverCanvas(img, rtl = false) {
   const W = img.naturalWidth;
   const H = img.naturalHeight;
   const [c, ctx] = canvas(W, H);
   ctx.drawImage(img, 0, 0);
-  const g = ctx.createLinearGradient(0, 0, W * 0.06, 0);
-  g.addColorStop(0, 'rgba(0,0,0,0.3)');
-  g.addColorStop(1, 'rgba(0,0,0,0)');
-  ctx.fillStyle = g;
-  ctx.fillRect(0, 0, W * 0.06, H);
+  hinge(ctx, W, H, W * 0.06, 0.3, rtl);
   return c;
 }
 
