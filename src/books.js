@@ -9,16 +9,35 @@ import {
   pagesCanvas,
   fallbackColor,
   dominantColor,
-  shade,
   toTexture,
 } from './textures.js';
+import { paperGrainCanvas } from './materials.js';
 
 const BOOKMARK_OUT = 0.045; // how far a bookmark sticks out of the pages
 const BOOKMARK_LEN = 0.09;
+const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+
+// Shared by every book: one box and one half-round spine, scaled per book.
+let shared = null;
+function getShared(renderer) {
+  if (shared) return shared;
+  const pages = toTexture(pagesCanvas(), renderer);
+  const grain = toTexture(paperGrainCanvas(), renderer);
+  grain.colorSpace = THREE.NoColorSpace;
+  grain.wrapS = grain.wrapT = THREE.RepeatWrapping;
+  grain.repeat.set(3, 5);
+  const box = new THREE.BoxGeometry(1, 1, 1);
+  // Half a cylinder bulging toward +z; u runs left to right as seen from the front.
+  const spine = new THREE.CylinderGeometry(0.5, 0.5, 1, 20, 1, true, -Math.PI / 2, Math.PI);
+  shared = { pages, grain, box, spine };
+  return shared;
+}
 
 /**
- * One book in the room. The box is t (x) × h (y) × d (z): the front cover
- * faces +x, the spine faces +z (out of the shelf), as on a real shelf.
+ * One book in the room, built like a real one: a page block set slightly in
+ * from two cover boards, and a rounded spine. Overall t (x) × h (y) × d (z):
+ * the front cover faces +x (-x for right-to-left books) and the spine faces
+ * +z, out of the shelf.
  */
 export class BookObject {
   constructor(book, renderer, onCoverInfo) {
@@ -32,8 +51,8 @@ export class BookObject {
     this.marksSig = '';
     this.token = 0;
     this.hiRes = false;
+    this.parts = null;
     this.mats = null;
-    this.mesh = null;
     this.marks = new THREE.Group();
     this.group.add(this.marks);
     this.sync(book);
@@ -59,36 +78,72 @@ export class BookObject {
 
   build(book, size, color) {
     const token = ++this.token;
-    if (!this.mesh) {
-      this.mats = Array.from({ length: 6 }, () => new THREE.MeshStandardMaterial({ roughness: 0.7 }));
-      this.mesh = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), this.mats);
-      this.mesh.castShadow = this.mesh.receiveShadow = true;
-      this.mesh.userData = { kind: 'book', id: book.id };
-      this.group.add(this.mesh);
+    const S = getShared(this.renderer);
+    if (!this.parts) {
+      this.mats = {
+        cover: new THREE.MeshPhysicalMaterial(),
+        back: new THREE.MeshPhysicalMaterial(),
+        spine: new THREE.MeshPhysicalMaterial({ side: THREE.DoubleSide }),
+        edge: new THREE.MeshStandardMaterial({ roughness: 0.65 }),
+        pages: new THREE.MeshStandardMaterial({ map: S.pages, roughness: 0.92 }),
+      };
+      const part = (geo, mat) => {
+        const m = new THREE.Mesh(geo, mat);
+        m.castShadow = m.receiveShadow = true;
+        m.userData = { kind: 'book', id: book.id };
+        this.group.add(m);
+        return m;
+      };
+      this.parts = {
+        pages: part(S.box, this.mats.pages),
+        front: part(S.box, []),
+        back: part(S.box, []),
+        spine: part(S.spine, this.mats.spine),
+      };
     }
-    this.mesh.scale.set(size.t, size.h, size.d);
+    const { cover, back, spine, edge } = this.mats;
+    const { pages, front, back: backBoard, spine: spineMesh } = this.parts;
 
-    const [cover, back, top, bottom, spine, fore] = this.mats;
-    // Box faces: +x, -x, +y, -y, +z (spine), -z. A right-to-left book's front
-    // cover is on the -x side, so the cover and back swap faces.
-    this.mesh.material = this.rtl ? [back, cover, top, bottom, spine, fore] : [cover, back, top, bottom, spine, fore];
+    // Some covers are glossy jackets, others matte paper or cloth.
+    const glossy = hash(book.id + 'finish') < 0.45;
+    for (const m of [cover, back, spine]) {
+      m.roughness = glossy ? 0.42 : 0.7;
+      m.clearcoat = glossy ? 0.55 : 0;
+      m.clearcoatRoughness = 0.25;
+      m.bumpMap = S.grain;
+      m.bumpScale = glossy ? 0.15 : 0.5;
+      m.needsUpdate = true;
+    }
+    edge.color.set(color);
+
+    // Proportions of a bound book. Thin books are built like paperbacks.
+    const { t, h, d } = size;
+    const hard = t > 0.012;
+    const B = hard ? 0.0024 : 0.0009; // board thickness
+    const inset = hard ? 0.0032 : 0.001; // how far the boards overhang the pages
+    const bulge = hard ? clamp(t * 0.1, 0.0015, 0.005) : 0.0008;
+    pages.scale.set(t - 2 * B, h - 2 * inset, d - inset - 0.002);
+    pages.position.set(0, 0, (inset - 0.002) / 2);
+    const fx = this.rtl ? -1 : 1; // the side the front cover is on
+    front.scale.set(B, h, d);
+    front.position.set(fx * (t / 2 - B / 2), 0, 0);
+    backBoard.scale.set(B, h, d);
+    backBoard.position.set(-fx * (t / 2 - B / 2), 0, 0);
+    // Box faces: +x, -x, +y, -y, +z, -z. Covers go on the outward faces.
+    front.material = fx > 0 ? [cover, edge, edge, edge, edge, edge] : [edge, cover, edge, edge, edge, edge];
+    backBoard.material = fx > 0 ? [edge, back, edge, edge, edge, edge] : [back, edge, edge, edge, edge, edge];
+    spineMesh.scale.set(t, h, bulge * 2);
+    spineMesh.position.set(0, 0, d / 2 - 0.0004);
+
     const setMap = (mat, tex) => {
       mat.map?.dispose();
       mat.map = tex;
       mat.color.set('#ffffff');
       mat.needsUpdate = true;
     };
-    const pages = toTexture(pagesCanvas(shade(color, -0.15), size), this.renderer);
-    setMap(top, pages);
-    setMap(bottom, pages);
-    setMap(fore, pages);
-    for (const m of [top, bottom, fore]) m.roughness = 0.9;
     back.map?.dispose();
     back.map = null;
     back.color.set(color);
-    back.roughness = 0.6;
-    back.needsUpdate = true;
-    cover.roughness = spine.roughness = 0.55;
 
     // Placeholder spine/cover straight away; photos replace them when loaded.
     setMap(spine, toTexture(spineCanvas(book, size, color), this.renderer));
@@ -106,7 +161,7 @@ export class BookObject {
     const src = coverSrc(book, sizeLetter);
     loadImage(src).then((img) => {
       if (!img || token !== this.token) return;
-      const [cover] = this.mats;
+      const { cover } = this.mats;
       cover.map?.dispose();
       cover.map = toTexture(photoCoverCanvas(img, this.rtl), this.renderer);
       cover.needsUpdate = true;
@@ -147,7 +202,8 @@ export class BookObject {
       strip.castShadow = true;
       // Page 1 sits by the front cover (+x, or -x for right-to-left books).
       const side = isRtlBook(book) ? -1 : 1;
-      const x = THREE.MathUtils.clamp(side * (size.t / 2 - frac * size.t), -size.t / 2 + 0.002, size.t / 2 - 0.002);
+      const inner = size.t / 2 - 0.004; // inside the page block, between the boards
+      const x = THREE.MathUtils.clamp(side * (size.t / 2 - frac * size.t), -inner, inner);
       const z = -size.d * 0.32 + r * size.d * 0.45;
       strip.position.set(x, size.h / 2 + BOOKMARK_OUT - BOOKMARK_LEN / 2, z);
       // Slightly askew, the way real bookmarks sit, so they catch the eye from the front.
@@ -164,11 +220,11 @@ export class BookObject {
   }
 
   pickables() {
-    return [this.mesh, ...this.marks.children.map((s) => s.children[0])];
+    return [...Object.values(this.parts), ...this.marks.children.map((s) => s.children[0])];
   }
 
   setWarn(on) {
-    for (const m of this.mats) m.emissive.set(on ? '#7a1010' : '#000000');
+    for (const m of Object.values(this.mats)) m.emissive.set(on ? '#7a1010' : '#000000');
   }
 
   animate(k) {
@@ -183,11 +239,10 @@ export class BookObject {
   }
 
   dispose() {
-    for (const m of this.mats) {
-      m.map?.dispose();
-      m.dispose();
-    }
-    this.mesh.geometry.dispose();
+    // Geometries and the page texture are shared by all books; only free our own.
+    const { cover, back, spine, edge, pages } = this.mats;
+    for (const m of [cover, back, spine]) m.map?.dispose();
+    for (const m of [cover, back, spine, edge, pages]) m.dispose();
     this.buildBookmarks({ bookmarks: [] }, this.size);
   }
 }

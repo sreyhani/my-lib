@@ -7,8 +7,9 @@ import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPa
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { VignetteShader } from 'three/examples/jsm/shaders/VignetteShader.js';
+import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { SHELVES_PER_UNIT, SHELF_INNER_WIDTH } from './store.js';
-import { woodCanvas, plasterCanvas, panelCanvas, toTexture } from './textures.js';
+import { createMaterials, board, woodUVs, floorCanvas, wallpaperCanvas, rugCanvas, woodGrainCanvas } from './materials.js';
 import { createDecor, LIGHTS } from './decor.js';
 
 // Dimensions in metres. The wall is the plane z = 0; bookcases stand against it.
@@ -48,60 +49,98 @@ export function createScene(container) {
   scene.background = new THREE.Color('#0f0b08');
   scene.fog = new THREE.Fog('#0f0b08', 5, 13);
   const pmrem = new THREE.PMREMGenerator(renderer);
-  scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+  const envMap = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+  scene.environment = envMap;
   scene.environmentIntensity = LIGHTS.env;
 
   const camera = new THREE.PerspectiveCamera(40, container.clientWidth / container.clientHeight, 0.05, 60);
 
-  // ---------- materials ----------
-  // Dark walnut with a soft sheen, so lamplight catches the edges.
-  const woodTex = toTexture(woodCanvas('#5a3520'), renderer);
-  woodTex.wrapS = woodTex.wrapT = THREE.RepeatWrapping;
-  const wood = new THREE.MeshStandardMaterial({ map: woodTex, roughness: 0.48, metalness: 0 });
-  const woodDark = new THREE.MeshStandardMaterial({ map: woodTex, color: '#7a6858', roughness: 0.7 });
-  const brass = new THREE.MeshStandardMaterial({ color: '#b08d57', metalness: 0.85, roughness: 0.3 });
+  const mats = createMaterials(renderer, envMap);
+  const { wood, woodDark, brass, tex } = mats;
+  const ROOM_X0 = -5;
+  const ROOM_X1 = 25;
+  const roomW = ROOM_X1 - ROOM_X0;
+  const roomCx = (ROOM_X0 + ROOM_X1) / 2;
 
-  const floorTex = toTexture(woodCanvas('#42291a', 1024, 1024, 8), renderer);
-  floorTex.wrapS = floorTex.wrapT = THREE.RepeatWrapping;
-  floorTex.repeat.set(6, 6);
-  // Deep library green above the panelling.
-  const wallTex = toTexture(plasterCanvas('#2c4033'), renderer);
-  wallTex.wrapS = wallTex.wrapT = THREE.RepeatWrapping;
-  wallTex.repeat.set(20, 3);
-  const panelTex = toTexture(panelCanvas('#3d2415'), renderer);
-  panelTex.wrapS = THREE.RepeatWrapping;
-  panelTex.repeat.set(40 / 1.1, 1);
-
-  // ---------- room ----------
+  // ---------- floor, rug, walls ----------
+  const floorTex = tex(floorCanvas(), [roomW / 1.2, 12 / 1.2]);
   const floor = new THREE.Mesh(
-    new THREE.PlaneGeometry(40, 12),
-    new THREE.MeshStandardMaterial({ map: floorTex, roughness: 0.42 }),
+    new THREE.PlaneGeometry(roomW, 12),
+    new THREE.MeshPhysicalMaterial({ map: floorTex, bumpMap: floorTex, bumpScale: 0.5, roughness: 0.55, clearcoat: 0.25, clearcoatRoughness: 0.45 }),
   );
   floor.rotation.x = -Math.PI / 2;
-  floor.position.set(8, 0, 6);
+  floor.position.set(roomCx, 0, 6);
   floor.receiveShadow = true;
   scene.add(floor);
 
-  const wall = new THREE.Mesh(
-    new THREE.PlaneGeometry(40, 4),
-    new THREE.MeshStandardMaterial({ map: wallTex, roughness: 0.95 }),
+  // A Persian rug in front of the desk and shelves.
+  const rugTex = tex(rugCanvas());
+  rugTex.wrapS = rugTex.wrapT = THREE.ClampToEdgeWrapping;
+  const rug = new THREE.Mesh(
+    new THREE.PlaneGeometry(2.5, 2.5 * (1024 / 1536)),
+    new THREE.MeshPhysicalMaterial({
+      map: rugTex,
+      bumpMap: rugTex,
+      bumpScale: 0.8,
+      alphaTest: 0.5,
+      roughness: 1,
+      sheen: 0.6,
+      sheenRoughness: 0.8,
+      sheenColor: new THREE.Color('#ffdcb8'),
+    }),
   );
-  wall.position.set(8, 2, 0);
+  rug.rotation.x = -Math.PI / 2;
+  rug.position.set(-0.15, 0.004, 1.2);
+  rug.receiveShadow = true;
+  scene.add(rug);
+
+  const wallTex = tex(wallpaperCanvas(), [roomW / 0.6, 4 / 0.6]);
+  const wall = new THREE.Mesh(new THREE.PlaneGeometry(roomW, 4), new THREE.MeshStandardMaterial({ map: wallTex, roughness: 0.9 }));
+  wall.position.set(roomCx, 2, 0);
   wall.receiveShadow = true;
   scene.add(wall);
 
-  // Wainscoting with a chair rail.
-  const wainscot = new THREE.Mesh(
-    new THREE.BoxGeometry(40, 0.95, 0.015),
-    new THREE.MeshStandardMaterial({ map: panelTex, roughness: 0.5 }),
-  );
-  wainscot.position.set(8, 0.475, 0.0075);
-  wainscot.receiveShadow = true;
-  const rail = new THREE.Mesh(new THREE.BoxGeometry(40, 0.035, 0.03), wood);
-  rail.position.set(8, 0.96, 0.015);
-  const skirting = new THREE.Mesh(new THREE.BoxGeometry(40, 0.12, 0.025), woodDark);
-  skirting.position.set(8, 0.06, 0.0125);
-  scene.add(wainscot, rail, skirting);
+  // Panelled wainscoting: a backing board, rails, stiles and raised panels.
+  const WAIN_H = 0.95;
+  const backing = board(roomW, WAIN_H, 0.012, woodDark, 0.002);
+  backing.position.set(roomCx, WAIN_H / 2, 0.006);
+  const skirting = board(roomW, 0.13, 0.024, wood, 0.004);
+  skirting.position.set(roomCx, 0.065, 0.012);
+  const skirtBead = board(roomW, 0.014, 0.03, wood, 0.006);
+  skirtBead.position.set(roomCx, 0.137, 0.015);
+  const rail = board(roomW, 0.045, 0.036, wood, 0.008);
+  rail.position.set(roomCx, WAIN_H + 0.0225, 0.018);
+  const railBead = board(roomW, 0.014, 0.028, wood, 0.006);
+  railBead.position.set(roomCx, WAIN_H - 0.012, 0.014);
+  const topRail = board(roomW, 0.07, 0.016, wood, 0.003);
+  topRail.position.set(roomCx, WAIN_H - 0.055, 0.016);
+  const lowRail = board(roomW, 0.07, 0.016, wood, 0.003);
+  lowRail.position.set(roomCx, 0.19, 0.016);
+  scene.add(backing, skirting, skirtBead, rail, railBead, topRail, lowRail);
+  const PANEL = 0.56;
+  const count = Math.ceil(roomW / PANEL);
+  const panelH = WAIN_H - 0.09 - 0.225;
+  const panelY = 0.225 + panelH / 2;
+  const variants = [0, 1, 2].map((v) => {
+    const geo = woodUVs(new RoundedBoxGeometry(PANEL - 0.13, panelH - 0.04, 0.012, 2, 0.005), { seed: 100 + v });
+    const inst = new THREE.InstancedMesh(geo, wood, Math.ceil(count / 3));
+    inst.receiveShadow = true;
+    scene.add(inst);
+    return { inst, n: 0 };
+  });
+  const stileGeo = woodUVs(new RoundedBoxGeometry(0.07, panelH, 0.016, 2, 0.003), { seed: 120 });
+  const stiles = new THREE.InstancedMesh(stileGeo, wood, count + 1);
+  stiles.receiveShadow = true;
+  scene.add(stiles);
+  const mtx = new THREE.Matrix4();
+  for (let i = 0; i <= count; i++) {
+    const x = ROOM_X0 + i * PANEL;
+    stiles.setMatrixAt(i, mtx.makeTranslation(x, panelY, 0.016));
+    if (i < count) {
+      const v = variants[i % 3];
+      v.inst.setMatrixAt(v.n++, mtx.makeTranslation(x + PANEL / 2, panelY, 0.016));
+    }
+  }
 
   // ---------- lights: an evening room, lit by lamps ----------
   scene.add(new THREE.HemisphereLight('#ffd9a8', '#2a1a10', LIGHTS.hemi));
@@ -114,52 +153,73 @@ export function createScene(container) {
   sun.shadow.camera.far = 12;
   scene.add(sun, sun.target);
 
-  // ---------- desk with a lamp ----------
+  // ---------- writing desk: tapered legs, aprons, a drawer ----------
   const desk = new THREE.Group();
   const deskW = DESK.x1 - DESK.x0;
   const deskD = DESK.z1 - DESK.z0;
-  const top = new THREE.Mesh(new THREE.BoxGeometry(deskW, 0.04, deskD), wood);
-  top.position.set(0, DESK.top - 0.02, 0);
-  top.castShadow = top.receiveShadow = true;
-  desk.add(top);
+  const deskTop = board(deskW, 0.034, deskD, wood, 0.009);
+  deskTop.position.y = DESK.top - 0.017;
+  desk.add(deskTop);
+  const legH = DESK.top - 0.034;
   for (const sx of [-1, 1]) {
     for (const sz of [-1, 1]) {
-      const leg = new THREE.Mesh(new THREE.BoxGeometry(0.05, DESK.top - 0.04, 0.05), wood);
-      leg.position.set(sx * (deskW / 2 - 0.05), (DESK.top - 0.04) / 2, sz * (deskD / 2 - 0.05));
-      leg.castShadow = true;
+      const geo = woodUVs(new THREE.CylinderGeometry(0.024, 0.015, legH, 4, 1).rotateY(Math.PI / 4), { seed: 60 + sx + sz * 3 });
+      const leg = new THREE.Mesh(geo, wood);
+      leg.position.set(sx * (deskW / 2 - 0.06), legH / 2, sz * (deskD / 2 - 0.06));
+      leg.castShadow = leg.receiveShadow = true;
       desk.add(leg);
     }
   }
-  const apron = new THREE.Mesh(new THREE.BoxGeometry(deskW - 0.1, 0.1, 0.02), wood);
-  apron.position.set(0, DESK.top - 0.09, deskD / 2 - 0.06);
-  desk.add(apron);
+  const apronY = DESK.top - 0.034 - 0.045;
+  for (const sz of [-1, 1]) {
+    const a = board(deskW - 0.14, 0.09, 0.02, wood, 0.003);
+    a.position.set(0, apronY, sz * (deskD / 2 - 0.06));
+    desk.add(a);
+  }
+  for (const sx of [-1, 1]) {
+    const a = board(0.02, 0.09, deskD - 0.14, wood, 0.003);
+    a.position.set(sx * (deskW / 2 - 0.06), apronY, 0);
+    desk.add(a);
+  }
+  const drawer = board(0.46, 0.066, 0.012, wood, 0.004);
+  drawer.position.set(0, apronY, deskD / 2 - 0.044);
+  const knob = new THREE.Mesh(new THREE.SphereGeometry(0.009, 16, 12), brass);
+  knob.position.set(0, apronY, deskD / 2 - 0.033);
+  knob.castShadow = true;
+  desk.add(drawer, knob);
   desk.position.set((DESK.x0 + DESK.x1) / 2, 0, (DESK.z0 + DESK.z1) / 2);
   scene.add(desk);
-
 
   // ---------- bookcases ----------
   const casesGroup = new THREE.Group();
   scene.add(casesGroup);
   const colliders = [];
   let units = 0;
+  const backMat = new THREE.MeshStandardMaterial({ map: tex(woodGrainCanvas('#3b2414', 7)), roughness: 0.75 });
 
   function buildUnit(u) {
     const g = new THREE.Group();
-    const add = (w, h, d, x, y, z, mat = wood) => {
-      const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+    const put = (m, x, y, z) => {
       m.position.set(x, y, z);
-      m.castShadow = m.receiveShadow = true;
       g.add(m);
     };
     const cx = UNIT_W / 2;
-    add(BOARD, CASE_H, CASE_D, BOARD / 2, CASE_H / 2, CASE_D / 2);
-    add(BOARD, CASE_H, CASE_D, UNIT_W - BOARD / 2, CASE_H / 2, CASE_D / 2);
-    add(UNIT_W - 2 * BOARD, CASE_H, 0.008, cx, CASE_H / 2, 0.004, woodDark);
-    add(UNIT_W - 2 * BOARD, PLINTH, BOARD, cx, PLINTH / 2, CASE_D - BOARD / 2);
+    const inner = UNIT_W - 2 * BOARD;
+    // Sides and back.
+    put(board(BOARD, CASE_H, CASE_D, wood), BOARD / 2, CASE_H / 2, CASE_D / 2);
+    put(board(BOARD, CASE_H, CASE_D, wood), UNIT_W - BOARD / 2, CASE_H / 2, CASE_D / 2);
+    put(board(inner, CASE_H - PLINTH, 0.008, backMat, 0.002), cx, PLINTH + (CASE_H - PLINTH) / 2, 0.006);
+    // A recessed plinth, so the case seems to float a little.
+    put(board(inner, PLINTH, BOARD, woodDark), cx, PLINTH / 2, CASE_D - 0.035);
+    // Shelves, each with a thicker front lip.
     for (let k = 0; k <= SHELVES_PER_UNIT; k++) {
-      add(UNIT_W - 2 * BOARD, BOARD, CASE_D - 0.01, cx, PLINTH + BOARD / 2 + k * (SHELF_GAP + BOARD), CASE_D / 2 + 0.005);
+      const y = PLINTH + BOARD / 2 + k * (SHELF_GAP + BOARD);
+      put(board(inner, BOARD, CASE_D - 0.03, wood), cx, y, (CASE_D - 0.03) / 2 + 0.008);
+      put(board(inner, BOARD + 0.017, 0.022, wood, 0.004), cx, y - 0.007, CASE_D - 0.011);
     }
-    add(UNIT_W + 0.02, 0.03, CASE_D + 0.02, cx, CASE_H + 0.015, CASE_D / 2 + 0.005); // crown
+    // Stepped crown on top.
+    put(board(UNIT_W + 0.012, 0.02, CASE_D + 0.012, wood, 0.004), cx, CASE_H + 0.01, CASE_D / 2 + 0.006);
+    put(board(UNIT_W + 0.032, 0.025, CASE_D + 0.026, wood, 0.006), cx, CASE_H + 0.0325, CASE_D / 2 + 0.013);
     g.position.x = u * UNIT_W;
     casesGroup.add(g);
 
@@ -182,7 +242,7 @@ export function createScene(container) {
   scene.add(deskZone);
   colliders.push(deskZone);
 
-  const decor = createDecor({ scene, renderer, DESK, UNIT_W, CASE_H, CASE_D, brass });
+  const decor = createDecor({ scene, renderer, envMap, mats, DESK, UNIT_W, CASE_H, CASE_D });
 
   function setUnits(n) {
     while (units < n) buildUnit(units++);

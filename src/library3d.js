@@ -64,7 +64,8 @@ export class Library3D {
       }
     }
     const shelves = store.shelfCount(lib);
-    const wanted = Math.max(2, Math.floor(shelves / store.SHELVES_PER_UNIT) + 1);
+    // One bookcase per five shelves in use, plus room to grow; no empty extra case.
+    const wanted = Math.max(1, Math.ceil((shelves + 1) / store.SHELVES_PER_UNIT));
     if (wanted !== this.getUnits()) {
       const first = this.getUnits() === 0;
       this.setUnits(wanted);
@@ -261,7 +262,7 @@ export class Library3D {
       obj.target.quat.identity();
     } else if (kind === 'desk') {
       const x = THREE.MathUtils.clamp(hit.point.x, DESK.x0 + 0.15, DESK.x1 - 0.15);
-      const z = THREE.MathUtils.clamp(hit.point.z, DESK.z0 + 0.29, DESK.z1 - 0.12);
+      const z = THREE.MathUtils.clamp(hit.point.z, DESK.z0 + 0.36, DESK.z1 - 0.12);
       preview = { kind, x, z };
       obj.target.pos.set(x, this.stackTop(x, z, s) + s.t / 2 + 0.05, z);
       obj.target.quat.copy(yaw(this.drag.rotY)).multiply(lying(obj));

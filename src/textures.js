@@ -287,93 +287,31 @@ export function photoCoverCanvas(img, rtl = false) {
 }
 
 /**
- * Page edges (top, bottom, fore-edge): fine paper lines, with the cover
- * boards' colour along both sides so a single box reads as a bound book.
+ * Page edges (top, bottom and fore-edge of the page block): fine paper
+ * lines across the thickness, a little darker toward the covers where
+ * fingers and dust touch them. Shared by all books.
  */
-export function pagesCanvas(color, size) {
-  const W = 128;
+export function pagesCanvas() {
+  const W = 256;
   const [c, ctx] = canvas(W, 4);
-  ctx.fillStyle = '#efe6d2';
+  ctx.fillStyle = '#ede3cd';
   ctx.fillRect(0, 0, W, 4);
   for (let x = 0; x < W; x++) {
     const v = Math.random();
-    ctx.fillStyle = v < 0.5 ? `rgba(120,100,70,${0.08 + v * 0.12})` : `rgba(255,255,255,${(v - 0.5) * 0.3})`;
+    ctx.fillStyle = v < 0.55 ? `rgba(120,98,66,${0.06 + v * 0.14})` : `rgba(255,252,240,${(v - 0.55) * 0.35})`;
     ctx.fillRect(x, 0, 1, 4);
   }
-  const board = Math.max(1, Math.min(18, Math.round((W * 0.0018) / size.t)));
-  ctx.fillStyle = color;
-  ctx.fillRect(0, 0, board, 4);
-  ctx.fillRect(W - board, 0, board, 4);
+  for (const [x0, x1] of [[0, 18], [W, W - 18]]) {
+    const g = ctx.createLinearGradient(x0, 0, x1, 0);
+    g.addColorStop(0, 'rgba(90,70,45,0.28)');
+    g.addColorStop(1, 'rgba(90,70,45,0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(Math.min(x0, x1), 0, 18, 4);
+  }
   return c;
 }
 
 // ---------- room ----------
-
-export function woodCanvas(base = '#6b4426', w = 512, h = 512, planks = 0) {
-  const [c, ctx] = canvas(w, h);
-  ctx.fillStyle = base;
-  ctx.fillRect(0, 0, w, h);
-  const rows = planks || 1;
-  for (let p = 0; p < rows; p++) {
-    const y0 = (p * h) / rows;
-    const ph = h / rows;
-    ctx.fillStyle = `rgba(${Math.random() < 0.5 ? '255,230,200' : '40,20,5'},${Math.random() * 0.12})`;
-    ctx.fillRect(0, y0, w, ph);
-    for (let i = 0; i < 60; i++) {
-      const y = y0 + Math.random() * ph;
-      ctx.strokeStyle = `rgba(${Math.random() < 0.6 ? '40,22,8' : '255,225,190'},${0.04 + Math.random() * 0.1})`;
-      ctx.lineWidth = 0.5 + Math.random() * 2;
-      ctx.beginPath();
-      ctx.moveTo(0, y);
-      for (let x = 0; x <= w; x += 32) ctx.lineTo(x, y + Math.sin(x * 0.01 + i) * (1 + Math.random() * 2));
-      ctx.stroke();
-    }
-    if (planks) {
-      ctx.fillStyle = 'rgba(20,10,2,0.5)';
-      ctx.fillRect(0, y0, w, 2);
-      const joint = Math.random() * w;
-      ctx.fillRect(joint, y0, 2, ph);
-    }
-  }
-  return c;
-}
-
-export function plasterCanvas(color = '#d9cdb8') {
-  const [c, ctx] = canvas(256, 256);
-  ctx.fillStyle = color;
-  ctx.fillRect(0, 0, 256, 256);
-  for (let i = 0; i < 9000; i++) {
-    ctx.fillStyle = `rgba(${Math.random() < 0.5 ? '255,255,255' : '20,15,5'},${Math.random() * 0.045})`;
-    ctx.fillRect(Math.random() * 256, Math.random() * 256, 2, 2);
-  }
-  return c;
-}
-
-/** Wainscoting: a strip of raised wooden panels. */
-export function panelCanvas(base = '#4a2c19') {
-  const c = woodCanvas(base, 512, 256);
-  const ctx = c.getContext('2d');
-  for (let i = 0; i < 2; i++) {
-    const x = 20 + i * 256;
-    const [w, h, y] = [216, 176, 40];
-    ctx.strokeStyle = 'rgba(255,220,180,0.18)';
-    ctx.lineWidth = 4;
-    ctx.beginPath();
-    ctx.moveTo(x, y + h);
-    ctx.lineTo(x, y);
-    ctx.lineTo(x + w, y);
-    ctx.stroke();
-    ctx.strokeStyle = 'rgba(0,0,0,0.45)';
-    ctx.beginPath();
-    ctx.moveTo(x + w, y);
-    ctx.lineTo(x + w, y + h);
-    ctx.lineTo(x, y + h);
-    ctx.stroke();
-    ctx.fillStyle = 'rgba(0,0,0,0.08)';
-    ctx.fillRect(x + 10, y + 10, w - 20, h - 20);
-  }
-  return c;
-}
 
 /** The view out of the window: a night sky, the moon, and rooftops with lit windows. */
 export function nightSkyCanvas() {
