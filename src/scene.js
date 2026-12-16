@@ -1,8 +1,15 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
+import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
+import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
+import { VignetteShader } from 'three/examples/jsm/shaders/VignetteShader.js';
 import { SHELVES_PER_UNIT, SHELF_INNER_WIDTH } from './store.js';
-import { woodCanvas, plasterCanvas, toTexture } from './textures.js';
+import { woodCanvas, plasterCanvas, panelCanvas, toTexture } from './textures.js';
+import { createDecor, LIGHTS } from './decor.js';
 
 // Dimensions in metres. The wall is the plane z = 0; bookcases stand against it.
 export const UNIT_W = 0.9;
@@ -32,36 +39,43 @@ export function createScene(container) {
   renderer.setSize(container.clientWidth, container.clientHeight);
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.05;
+  renderer.toneMappingExposure = LIGHTS.exposure;
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   container.appendChild(renderer.domElement);
 
   const scene = new THREE.Scene();
-  scene.background = new THREE.Color('#1b1612');
+  scene.background = new THREE.Color('#0f0b08');
+  scene.fog = new THREE.Fog('#0f0b08', 5, 13);
   const pmrem = new THREE.PMREMGenerator(renderer);
   scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
-  scene.environmentIntensity = 0.35;
+  scene.environmentIntensity = LIGHTS.env;
 
   const camera = new THREE.PerspectiveCamera(40, container.clientWidth / container.clientHeight, 0.05, 60);
 
   // ---------- materials ----------
-  const woodTex = toTexture(woodCanvas('#6e4527'), renderer);
+  // Dark walnut with a soft sheen, so lamplight catches the edges.
+  const woodTex = toTexture(woodCanvas('#5a3520'), renderer);
   woodTex.wrapS = woodTex.wrapT = THREE.RepeatWrapping;
-  const wood = new THREE.MeshStandardMaterial({ map: woodTex, roughness: 0.62, metalness: 0 });
-  const woodDark = new THREE.MeshStandardMaterial({ map: woodTex, color: '#8c7a6a', roughness: 0.75 });
+  const wood = new THREE.MeshStandardMaterial({ map: woodTex, roughness: 0.48, metalness: 0 });
+  const woodDark = new THREE.MeshStandardMaterial({ map: woodTex, color: '#7a6858', roughness: 0.7 });
+  const brass = new THREE.MeshStandardMaterial({ color: '#b08d57', metalness: 0.85, roughness: 0.3 });
 
-  const floorTex = toTexture(woodCanvas('#5a3a22', 1024, 1024, 8), renderer);
+  const floorTex = toTexture(woodCanvas('#42291a', 1024, 1024, 8), renderer);
   floorTex.wrapS = floorTex.wrapT = THREE.RepeatWrapping;
   floorTex.repeat.set(6, 6);
-  const wallTex = toTexture(plasterCanvas(), renderer);
+  // Deep library green above the panelling.
+  const wallTex = toTexture(plasterCanvas('#2c4033'), renderer);
   wallTex.wrapS = wallTex.wrapT = THREE.RepeatWrapping;
   wallTex.repeat.set(20, 3);
+  const panelTex = toTexture(panelCanvas('#3d2415'), renderer);
+  panelTex.wrapS = THREE.RepeatWrapping;
+  panelTex.repeat.set(40 / 1.1, 1);
 
   // ---------- room ----------
   const floor = new THREE.Mesh(
     new THREE.PlaneGeometry(40, 12),
-    new THREE.MeshStandardMaterial({ map: floorTex, roughness: 0.55 }),
+    new THREE.MeshStandardMaterial({ map: floorTex, roughness: 0.42 }),
   );
   floor.rotation.x = -Math.PI / 2;
   floor.position.set(8, 0, 6);
@@ -76,13 +90,22 @@ export function createScene(container) {
   wall.receiveShadow = true;
   scene.add(wall);
 
-  const skirting = new THREE.Mesh(new THREE.BoxGeometry(40, 0.12, 0.02), woodDark);
-  skirting.position.set(8, 0.06, 0.01);
-  scene.add(skirting);
+  // Wainscoting with a chair rail.
+  const wainscot = new THREE.Mesh(
+    new THREE.BoxGeometry(40, 0.95, 0.015),
+    new THREE.MeshStandardMaterial({ map: panelTex, roughness: 0.5 }),
+  );
+  wainscot.position.set(8, 0.475, 0.0075);
+  wainscot.receiveShadow = true;
+  const rail = new THREE.Mesh(new THREE.BoxGeometry(40, 0.035, 0.03), wood);
+  rail.position.set(8, 0.96, 0.015);
+  const skirting = new THREE.Mesh(new THREE.BoxGeometry(40, 0.12, 0.025), woodDark);
+  skirting.position.set(8, 0.06, 0.0125);
+  scene.add(wainscot, rail, skirting);
 
-  // ---------- lights ----------
-  scene.add(new THREE.HemisphereLight('#fff1dc', '#3a2a1c', 0.9));
-  const sun = new THREE.DirectionalLight('#ffe6c4', 2.2);
+  // ---------- lights: an evening room, lit by lamps ----------
+  scene.add(new THREE.HemisphereLight('#ffd9a8', '#2a1a10', LIGHTS.hemi));
+  const sun = new THREE.DirectionalLight('#ffcf9a', LIGHTS.fill);
   sun.castShadow = true;
   sun.shadow.mapSize.set(2048, 2048);
   sun.shadow.bias = -0.0004;
@@ -113,26 +136,6 @@ export function createScene(container) {
   desk.position.set((DESK.x0 + DESK.x1) / 2, 0, (DESK.z0 + DESK.z1) / 2);
   scene.add(desk);
 
-  const brass = new THREE.MeshStandardMaterial({ color: '#b08d57', metalness: 0.85, roughness: 0.3 });
-  const lamp = new THREE.Group();
-  const base = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.08, 0.02, 32), brass);
-  base.position.y = 0.01;
-  const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, 0.42, 12), brass);
-  pole.position.y = 0.22;
-  const shadeMat = new THREE.MeshStandardMaterial({ color: '#2f4f3a', roughness: 0.5, side: THREE.DoubleSide });
-  const shadeMesh = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.13, 0.13, 32, 1, true), shadeMat);
-  shadeMesh.position.y = 0.44;
-  const bulb = new THREE.Mesh(
-    new THREE.SphereGeometry(0.03, 16, 16),
-    new THREE.MeshStandardMaterial({ color: '#fff3d0', emissive: '#ffcf80', emissiveIntensity: 3 }),
-  );
-  bulb.position.y = 0.41;
-  const lampLight = new THREE.PointLight('#ffc77a', 1.6, 3, 2);
-  lampLight.position.y = 0.38;
-  lamp.add(base, pole, shadeMesh, bulb, lampLight);
-  lamp.traverse((o) => o.isMesh && (o.castShadow = true));
-  lamp.position.set(DESK.x0 + 0.18, DESK.top, DESK.z0 + 0.16);
-  scene.add(lamp);
 
   // ---------- bookcases ----------
   const casesGroup = new THREE.Group();
@@ -179,8 +182,11 @@ export function createScene(container) {
   scene.add(deskZone);
   colliders.push(deskZone);
 
+  const decor = createDecor({ scene, renderer, DESK, UNIT_W, CASE_H, CASE_D, brass });
+
   function setUnits(n) {
     while (units < n) buildUnit(units++);
+    decor.setUnits(units);
     const right = units * UNIT_W;
     const cx = (DESK.x0 + right) / 2;
     const half = (right - DESK.x0) / 2 + 1;
@@ -227,12 +233,34 @@ export function createScene(container) {
     camera.position.add(t.clone().sub(before));
   }
 
+  // ---------- post-processing: soft glow around lights, darker corners ----------
+  const target = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 });
+  const composer = new EffectComposer(renderer, target);
+  composer.addPass(new RenderPass(scene, camera));
+  const bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), LIGHTS.bloom, 0.55, 0.9);
+  composer.addPass(bloom);
+  composer.addPass(new OutputPass());
+  const vignette = new ShaderPass(VignetteShader);
+  vignette.uniforms.offset.value = 0.95;
+  vignette.uniforms.darkness.value = LIGHTS.vignette;
+  composer.addPass(vignette);
+
   function resize() {
-    camera.aspect = container.clientWidth / container.clientHeight;
+    const w = container.clientWidth;
+    const h = container.clientHeight;
+    camera.aspect = w / h;
     camera.updateProjectionMatrix();
-    renderer.setSize(container.clientWidth, container.clientHeight);
+    renderer.setSize(w, h);
+    composer.setPixelRatio(renderer.getPixelRatio());
+    composer.setSize(w, h);
   }
   window.addEventListener('resize', resize);
+  resize();
 
-  return { renderer, scene, camera, controls, colliders, setUnits, frame, clampTarget, getUnits: () => units };
+  function render(dt) {
+    decor.update(dt);
+    composer.render(dt);
+  }
+
+  return { renderer, scene, camera, controls, colliders, setUnits, frame, clampTarget, render, getUnits: () => units };
 }

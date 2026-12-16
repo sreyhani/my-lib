@@ -361,9 +361,27 @@ export function createUI({ lib3d }) {
       <label class="file-btn">Choose Goodreads CSV…<input type="file" accept=".csv,text/csv" data-kind="csv" /></label>
       <p style="margin-top:22px"><b>From a backup</b><br />A <code>.json</code> file saved with Export. It replaces the current library.</p>
       <label class="file-btn">Choose backup JSON…<input type="file" accept=".json,application/json" data-kind="json" /></label>
+      <p style="margin-top:22px"><b>Start over</b><br />Removes every book, bookmark and photo saved here.
+      <button class="link" data-act="backup">Export a backup</button> first if you might want them back.</p>
+      <div class="row">
+        <button class="danger" data-act="reset-empty">Empty the library</button>
+        <button class="danger" data-act="reset-sample">Reset to sample books</button>
+      </div>
       <div class="buttons"><button data-act="cancel">Cancel</button></div>
     `);
-    m.box.addEventListener('click', (e) => e.target.closest('[data-act="cancel"]') && m.close());
+    m.box.addEventListener('click', async (e) => {
+      const act = e.target.closest('button')?.dataset.act;
+      if (act === 'cancel') m.close();
+      if (act === 'backup') exportLibrary();
+      if (act !== 'reset-empty' && act !== 'reset-sample') return;
+      const n = store.getLibrary().books.length;
+      const what = act === 'reset-empty' ? 'an empty library' : 'the sample books';
+      if (!confirm(`Remove all ${n} book${n === 1 ? '' : 's'} and start over with ${what}? This can't be undone.`)) return;
+      lib3d.select(null);
+      const count = await store.startOver(act === 'reset-sample');
+      m.close();
+      toast(count ? `Started over with ${count} sample books.` : 'Started over with an empty library.');
+    });
     m.box.addEventListener('change', async (e) => {
       const file = e.target.files?.[0];
       if (!file) return;

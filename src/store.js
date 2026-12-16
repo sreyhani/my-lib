@@ -74,15 +74,28 @@ export async function load() {
   }
   if (!data) {
     // First visit (or the deployed site): start from the published library file.
-    try {
-      const res = await fetch(`${import.meta.env.BASE_URL}library.json`);
-      if (res.ok) data = await res.json();
-    } catch {
-      /* no starter file */
-    }
+    data = await fetchStarter();
   }
   library = normalize(data || { books: [] });
   emit({ type: 'load' });
+}
+
+/** The library published with the site (public/library.json), or null. */
+async function fetchStarter() {
+  try {
+    const res = await fetch(`${import.meta.env.BASE_URL}library.json`, { cache: 'no-store' });
+    if (res.ok) return await res.json();
+  } catch {
+    /* no starter file */
+  }
+  return null;
+}
+
+/** Throw away the stored library: start empty, or from public/library.json. */
+export async function startOver(withStarter) {
+  const data = withStarter ? await fetchStarter() : null;
+  replaceLibrary(data || { books: [] });
+  return library.books.length;
 }
 
 export function replaceLibrary(data) {

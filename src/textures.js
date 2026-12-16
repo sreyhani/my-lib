@@ -325,13 +325,137 @@ export function woodCanvas(base = '#6b4426', w = 512, h = 512, planks = 0) {
   return c;
 }
 
-export function plasterCanvas() {
+export function plasterCanvas(color = '#d9cdb8') {
   const [c, ctx] = canvas(256, 256);
-  ctx.fillStyle = '#d9cdb8';
+  ctx.fillStyle = color;
   ctx.fillRect(0, 0, 256, 256);
   for (let i = 0; i < 9000; i++) {
-    ctx.fillStyle = `rgba(${Math.random() < 0.5 ? '255,255,255' : '90,70,40'},${Math.random() * 0.05})`;
+    ctx.fillStyle = `rgba(${Math.random() < 0.5 ? '255,255,255' : '20,15,5'},${Math.random() * 0.045})`;
     ctx.fillRect(Math.random() * 256, Math.random() * 256, 2, 2);
   }
+  return c;
+}
+
+/** Wainscoting: a strip of raised wooden panels. */
+export function panelCanvas(base = '#4a2c19') {
+  const c = woodCanvas(base, 512, 256);
+  const ctx = c.getContext('2d');
+  for (let i = 0; i < 2; i++) {
+    const x = 20 + i * 256;
+    const [w, h, y] = [216, 176, 40];
+    ctx.strokeStyle = 'rgba(255,220,180,0.18)';
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.moveTo(x, y + h);
+    ctx.lineTo(x, y);
+    ctx.lineTo(x + w, y);
+    ctx.stroke();
+    ctx.strokeStyle = 'rgba(0,0,0,0.45)';
+    ctx.beginPath();
+    ctx.moveTo(x + w, y);
+    ctx.lineTo(x + w, y + h);
+    ctx.lineTo(x, y + h);
+    ctx.stroke();
+    ctx.fillStyle = 'rgba(0,0,0,0.08)';
+    ctx.fillRect(x + 10, y + 10, w - 20, h - 20);
+  }
+  return c;
+}
+
+/** The view out of the window: a night sky, the moon, and rooftops with lit windows. */
+export function nightSkyCanvas() {
+  const W = 512;
+  const H = 600;
+  const [c, ctx] = canvas(W, H);
+  const sky = ctx.createLinearGradient(0, 0, 0, H);
+  sky.addColorStop(0, '#060912');
+  sky.addColorStop(0.55, '#141c34');
+  sky.addColorStop(0.8, '#2c2a45');
+  sky.addColorStop(1, '#3a3048');
+  ctx.fillStyle = sky;
+  ctx.fillRect(0, 0, W, H);
+  for (let i = 0; i < 140; i++) {
+    ctx.fillStyle = `rgba(255,250,235,${0.2 + Math.random() * 0.6})`;
+    const r = Math.random() < 0.9 ? 0.8 : 1.6;
+    ctx.beginPath();
+    ctx.arc(Math.random() * W, Math.random() * H * 0.6, r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  const [mx, my] = [W * 0.7, H * 0.2];
+  const glow = ctx.createRadialGradient(mx, my, 10, mx, my, 110);
+  glow.addColorStop(0, 'rgba(255,240,210,0.35)');
+  glow.addColorStop(1, 'rgba(255,240,210,0)');
+  ctx.fillStyle = glow;
+  ctx.fillRect(0, 0, W, H);
+  ctx.fillStyle = '#f3ead6';
+  ctx.beginPath();
+  ctx.arc(mx, my, 26, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = 'rgba(150,130,100,0.15)';
+  for (const [dx, dy, r] of [[-8, -6, 7], [9, 5, 5], [-3, 10, 4]]) {
+    ctx.beginPath();
+    ctx.arc(mx + dx, my + dy, r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  // Rooftops along the bottom, a few windows still lit.
+  let x = -10;
+  while (x < W) {
+    const w = 50 + Math.random() * 70;
+    const h = 70 + Math.random() * 90;
+    const top = H - h;
+    ctx.fillStyle = '#07080e';
+    ctx.beginPath();
+    ctx.moveTo(x, H);
+    ctx.lineTo(x, top);
+    if (Math.random() < 0.6) ctx.lineTo(x + w / 2, top - 25 - Math.random() * 20);
+    ctx.lineTo(x + w, top);
+    ctx.lineTo(x + w, H);
+    ctx.fill();
+    if (Math.random() < 0.5) ctx.fillRect(x + w * 0.7, top - 30, 9, 30);
+    for (let i = 0; i < 4; i++) {
+      if (Math.random() < 0.45) {
+        ctx.fillStyle = Math.random() < 0.8 ? '#f2b85f' : '#d9e3f0';
+        ctx.fillRect(x + 8 + Math.random() * (w - 22), top + 12 + Math.random() * (h - 30), 7, 10);
+      }
+    }
+    x += w + 2;
+  }
+  return c;
+}
+
+/** Rain on the glass: transparent, tiles vertically so it can scroll. */
+export function rainCanvas() {
+  const W = 256;
+  const H = 512;
+  const [c, ctx] = canvas(W, H);
+  for (let i = 0; i < 110; i++) {
+    const x = Math.random() * W;
+    const y = Math.random() * H;
+    const len = 12 + Math.random() * 40;
+    ctx.strokeStyle = `rgba(200,215,235,${0.12 + Math.random() * 0.25})`;
+    ctx.lineWidth = Math.random() < 0.8 ? 1 : 2;
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+    ctx.lineTo(x - len * 0.06, y + len);
+    ctx.stroke();
+  }
+  for (let i = 0; i < 60; i++) {
+    ctx.fillStyle = `rgba(220,230,245,${0.15 + Math.random() * 0.25})`;
+    ctx.beginPath();
+    ctx.arc(Math.random() * W, Math.random() * H, 1 + Math.random() * 2, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  return c;
+}
+
+/** A soft round dot, for dust motes and steam. */
+export function softDotCanvas() {
+  const [c, ctx] = canvas(64, 64);
+  const g = ctx.createRadialGradient(32, 32, 0, 32, 32, 32);
+  g.addColorStop(0, 'rgba(255,255,255,1)');
+  g.addColorStop(0.4, 'rgba(255,255,255,0.5)');
+  g.addColorStop(1, 'rgba(255,255,255,0)');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, 64, 64);
   return c;
 }
