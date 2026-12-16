@@ -328,6 +328,27 @@ export function createUI({ lib3d }) {
 
   // ---------- choosing a cover by hand ----------
 
+  /**
+   * Pages where the cover of this exact book is likely to be. ketab.ir and
+   * IranKetab have no documented search address, so those go through a Google
+   * search limited to the site; the ISBN finds the exact edition.
+   */
+  function externalLinks(book) {
+    const isbn = book.isbn;
+    const words = `${cleanTitle(book.title)} ${book.author}`.trim();
+    const google = (site, q) => `https://www.google.com/search?${new URLSearchParams({ q: `site:${site} ${q}` })}`;
+    return [
+      {
+        label: 'Open on Goodreads',
+        url: book.goodreadsId
+          ? `https://www.goodreads.com/book/show/${encodeURIComponent(book.goodreadsId)}`
+          : `https://www.goodreads.com/search?${new URLSearchParams({ q: isbn || words })}`,
+      },
+      { label: 'Search on ketab.ir', url: google('ketab.ir', isbn || cleanTitle(book.title)) },
+      { label: 'Search on IranKetab', url: google('iranketab.ir', isbn || cleanTitle(book.title)) },
+    ];
+  }
+
   function chooseCover(bookId) {
     const book = store.getBook(bookId);
     const m = modal(
@@ -339,9 +360,12 @@ export function createUI({ lib3d }) {
       </form>
       <div class="picker-body"></div>
       <div class="paste-zone">
-        <b>Not here?</b> Find the cover on any website (Goodreads, a bookshop, the publisher),
-        right-click it and choose <b>Copy image</b>, then press <kbd>Ctrl</kbd>+<kbd>V</kbd>
-        (<kbd>⌘</kbd>+<kbd>V</kbd> on a Mac) here. You can also drop an image file on this window.
+        <b>Not here?</b> Open the book on one of these sites, right-click its cover and choose
+        <b>Copy image</b>, then press <kbd>Ctrl</kbd>+<kbd>V</kbd> (<kbd>⌘</kbd>+<kbd>V</kbd> on a Mac) here.
+        You can also drop an image file on this window.
+        <div class="row ext-links">${externalLinks(book)
+          .map((l) => `<a class="file-btn" href="${esc(l.url)}" target="_blank" rel="noopener noreferrer">${esc(l.label)} ↗</a>`)
+          .join('')}</div>
       </div>
       <div class="buttons"><button data-act="cancel">Cancel</button></div>
     `,

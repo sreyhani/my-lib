@@ -548,6 +548,11 @@ kbd {
   background: #fff;
 }
 
+.ext-links a {
+  text-decoration: none;
+  color: var(--ink);
+}
+
 .picker-h {
   margin: 18px 0 10px;
   font-size: 12px;
