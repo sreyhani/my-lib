@@ -454,6 +454,104 @@ summary {
   margin: 6px 0;
 }
 
+.dialog.wide {
+  width: min(780px, 100%);
+}
+
+.notice {
+  margin-top: 8px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: #f1e3c4;
+  font-size: 13px;
+}
+
+.picker-search input {
+  flex: 1;
+  padding: 7px 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #fff;
+}
+
+.picker-body {
+  margin-top: 12px;
+  min-height: 160px;
+}
+
+.cover-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(112px, 1fr));
+  gap: 14px;
+}
+
+.cover-tile {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 0;
+  border: none;
+  background: none;
+  text-align: left;
+}
+
+.cover-tile:hover {
+  background: none;
+}
+
+.cover-tile img {
+  width: 100%;
+  aspect-ratio: 2 / 3;
+  object-fit: cover;
+  border-radius: 2px 4px 4px 2px;
+  background: var(--paper-2);
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.25);
+  transition: transform 0.15s, box-shadow 0.15s;
+}
+
+.cover-tile:hover img {
+  transform: translateY(-3px);
+  box-shadow: 0 8px 18px rgba(0, 0, 0, 0.3);
+}
+
+.cover-tile .cap {
+  font-size: 12px;
+  line-height: 1.35;
+  color: var(--ink-soft);
+  display: flex;
+  flex-direction: column;
+}
+
+.cover-tile .cap b {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.paste-zone {
+  margin-top: 16px;
+  padding: 12px 14px;
+  border: 2px dashed var(--line);
+  border-radius: 10px;
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--ink-soft);
+}
+
+kbd {
+  font-family: var(--sans);
+  font-size: 12px;
+  padding: 1px 5px;
+  border: 1px solid var(--line);
+  border-bottom-width: 2px;
+  border-radius: 4px;
+  background: #fff;
+}
+
+.cover-tile .link {
+  color: var(--accent);
+  text-decoration: underline;
+}
+
 /* The bookmark card: a slip of aged paper. */
 .quote-card {
   position: relative;

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { hash } from './store.js';
+import { shortTitle, cleanTitle } from './covers.js';
 
 const SERIF = 'Georgia, "Iowan Old Style", "Palatino Linotype", "Times New Roman", "Liberation Serif", serif';
 const SANS = '"Gill Sans", "Avenir Next", "Segoe UI", "Helvetica Neue", Arial, sans-serif';
@@ -147,7 +148,9 @@ export function spineCanvas(book, size, color) {
     ctx.fillRect(Math.random() * W, Math.random() * H, 1 + Math.random() * 2, 1);
   }
 
-  const title = style === 0 || style === 3 ? book.title.toUpperCase() : book.title;
+  // Spines carry the main title only, not subtitles or "(Series, #2)".
+  const main = shortTitle(book.title) || book.title;
+  const title = style === 0 || style === 3 ? main.toUpperCase() : main;
   const titleFont = (s) => `${style === 2 ? '' : 'bold '}${s}px ${style === 1 ? SANS : SERIF}`;
   const authorFont = (s) => `${s}px ${style === 1 ? SANS : SERIF}`;
   const accent = style === 3 ? foil : ink;
@@ -235,7 +238,7 @@ export function generatedCover(book, color) {
   ctx.fillStyle = ink;
   ctx.textAlign = 'center';
 
-  const words = book.title.split(/\s+/);
+  const words = (cleanTitle(book.title) || book.title).split(/\s+/);
   const lines = [];
   ctx.font = `bold 40px ${SERIF}`;
   let line = '';

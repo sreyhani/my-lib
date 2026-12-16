@@ -2,7 +2,7 @@ import './style.css';
 import * as store from './store.js';
 import { Library3D } from './library3d.js';
 import { createUI } from './ui.js';
-import { queueLookup, onLookupProgress } from './covers.js';
+import { queueLookup, onLookupProgress, LOOKUP_VERSION } from './covers.js';
 
 let ui;
 const lib3d = new Library3D(document.getElementById('scene'), {
@@ -12,11 +12,14 @@ const lib3d = new Library3D(document.getElementById('scene'), {
 });
 ui = createUI({ lib3d });
 
-// Books without a known cover get looked up on Open Library, once each.
+// Books without a known cover get looked up on Open Library. Books an older,
+// simpler search missed (coverId 0) get one more try with the current one.
 const requested = new Set();
+const needsLookup = (b) =>
+  !b.coverUrl && (b.coverId === null || (b.coverId === 0 && b.lookupVersion < LOOKUP_VERSION));
 function findMissingCovers() {
   for (const book of store.getLibrary().books) {
-    if (book.coverId !== null || book.coverUrl || requested.has(book.id)) continue;
+    if (!needsLookup(book) || requested.has(book.id)) continue;
     requested.add(book.id);
     queueLookup(book, (patch) => {
       requested.delete(book.id);

@@ -1,5 +1,5 @@
 import * as store from './store.js';
-import { fileToDataUrl } from './covers.js';
+import { fileToDataUrl, searchCovers, editionCovers, cleanTitle, LOOKUP_VERSION } from './covers.js';
 import { parseGoodreads } from './goodreads.js';
 import { fallbackColor } from './textures.js';
 
@@ -75,6 +75,11 @@ export function createUI({ lib3d }) {
       <button class="close" data-act="close" aria-label="Put the book back">×</button>
       <textarea class="title-input" rows="1" data-f="title" aria-label="Title">${esc(book.title)}</textarea>
       <input class="author-input" data-f="author" value="${esc(book.author)}" placeholder="Author" aria-label="Author" />
+      ${
+        book.coverId === 0 && !book.coverUrl && book.lookupVersion >= LOOKUP_VERSION
+          ? `<div class="notice">No cover found automatically. <button class="link" data-act="choose-cover">Choose or paste a cover</button>.</div>`
+          : ''
+      }
 
       <div class="section">
         <div class="label">Status</div>
@@ -141,7 +146,11 @@ export function createUI({ lib3d }) {
         </div>
         <div class="row">
           <label class="file-btn">Cover photo…<input type="file" accept="image/*" data-upload="cover" /></label>
-          ${book.coverUrl ? '<button data-act="clear-cover">Remove photo</button>' : '<button data-act="refind">Find cover online again</button>'}
+          ${book.coverUrl ? '<button data-act="clear-cover">Remove photo</button>' : ''}
+        </div>
+        <div class="row">
+          <button data-act="choose-cover">Choose a cover…</button>
+          ${book.coverUrl ? '' : '<button data-act="refind">Search again automatically</button>'}
         </div>
         <p class="empty">Covers come from Open Library. No database has photos of spines, so the
         spine is designed from the cover. For the real thing, photograph your book's spine
@@ -228,6 +237,9 @@ export function createUI({ lib3d }) {
         case 'clear-cover':
           store.updateBook(id, { coverUrl: '', autoColor: '', coverAspect: null });
           break;
+        case 'choose-cover':
+          chooseCover(id);
+          break;
         case 'refind':
           store.updateBook(id, { coverId: null, autoColor: '', coverAspect: null });
           toast('Looking for a cover…');
@@ -312,6 +324,128 @@ export function createUI({ lib3d }) {
         m.close();
       }
     });
+  }
+
+  // ---------- choosing a cover by hand ----------
+
+  function chooseCover(bookId) {
+    const book = store.getBook(bookId);
+    const m = modal(
+      `
+      <h3>Choose a cover</h3>
+      <form class="row picker-search">
+        <input type="search" value="${esc(`${cleanTitle(book.title)} ${book.author}`.trim())}" aria-label="Search Open Library" />
+        <button class="primary">Search</button>
+      </form>
+      <div class="picker-body"><div class="empty">Searching Open Library…</div></div>
+      <div class="paste-zone">
+        <b>Not here?</b> Find the cover on any website (Goodreads, a bookshop, the publisher),
+        right-click it and choose <b>Copy image</b>, then press <kbd>Ctrl</kbd>+<kbd>V</kbd>
+        (<kbd>⌘</kbd>+<kbd>V</kbd> on a Mac) here. You can also drop an image file on this window.
+      </div>
+      <div class="buttons"><button data-act="cancel">Cancel</button></div>
+    `,
+      { cls: 'dialog wide', onClose: () => document.removeEventListener('paste', onPaste) },
+    );
+
+    async function useImage(file) {
+      try {
+        const coverUrl = await fileToDataUrl(file, 700, 1050);
+        store.updateBook(bookId, { coverUrl, autoColor: '', coverAspect: null, lookupVersion: LOOKUP_VERSION });
+        m.close();
+        toast('Cover updated.');
+      } catch {
+        toast("Couldn't read that image.");
+      }
+    }
+    function onPaste(e) {
+      const item = [...(e.clipboardData?.items || [])].find((i) => i.type.startsWith('image/'));
+      if (!item) return; // ordinary text pasted into the search box
+      e.preventDefault();
+      useImage(item.getAsFile());
+    }
+    document.addEventListener('paste', onPaste);
+    m.box.addEventListener('dragover', (e) => e.preventDefault());
+    m.box.addEventListener('drop', (e) => {
+      const file = [...(e.dataTransfer?.files || [])].find((f) => f.type.startsWith('image/'));
+      if (!file) return;
+      e.preventDefault();
+      useImage(file);
+    });
+    const body = m.box.querySelector('.picker-body');
+    const input = m.box.querySelector('input');
+    let results = [];
+
+    const tile = (r, i, extra) => `
+      <button class="cover-tile" data-i="${i}" title="Use this cover">
+        <img src="https://covers.openlibrary.org/b/id/${r.coverId}-M.jpg" alt="" loading="lazy" />
+        <span class="cap"><b>${esc(r.title || '')}</b>${extra}</span>
+      </button>`;
+
+    async function showResults(query) {
+      body.innerHTML = '<div class="empty">Searching Open Library…</div>';
+      try {
+        results = await searchCovers(query);
+      } catch {
+        body.innerHTML = '<div class="empty">Open Library could not be reached. Try again in a moment.</div>';
+        return;
+      }
+      body.innerHTML = results.length
+        ? `<p class="empty">Click a cover to use it, or “editions” to see every edition's cover and find your copy.</p>
+           <div class="cover-grid">${results
+             .map((r, i) =>
+               tile(
+                 r,
+                 i,
+                 `${esc(r.author)}${r.year ? ` · ${r.year}` : ''}${
+                   r.editions > 1 ? `<span class="link" data-editions="${i}">${r.editions} editions</span>` : ''
+                 }`,
+               ),
+             )
+             .join('')}</div>`
+        : '<div class="empty">No covers found. Try fewer words, the original title, or just the author.</div>';
+    }
+
+    async function showEditions(r) {
+      body.innerHTML = '<div class="empty">Loading editions…</div>';
+      let eds = [];
+      try {
+        eds = await editionCovers(r.workKey);
+      } catch {
+        /* shown as empty below */
+      }
+      results = eds;
+      body.innerHTML = `
+        <p><button class="link" data-act="back">← Back to results</button></p>
+        ${
+          eds.length
+            ? `<div class="cover-grid">${eds
+                .map((e, i) => tile(e, i, `${esc(e.publisher)}${e.year ? ` · ${e.year}` : ''}${e.pages ? ` · ${e.pages} p.` : ''}`))
+                .join('')}</div>`
+            : '<div class="empty">No edition photos for this book.</div>'
+        }`;
+    }
+
+    m.box.querySelector('form').addEventListener('submit', (e) => {
+      e.preventDefault();
+      if (input.value.trim()) showResults(input.value.trim());
+    });
+    m.box.addEventListener('click', (e) => {
+      if (e.target.closest('[data-act="cancel"]')) return m.close();
+      if (e.target.closest('[data-act="back"]')) return showResults(input.value.trim());
+      const ed = e.target.closest('[data-editions]');
+      if (ed) return showEditions(results[Number(ed.dataset.editions)]);
+      const t = e.target.closest('.cover-tile');
+      if (!t) return;
+      const r = results[Number(t.dataset.i)];
+      const patch = { coverId: r.coverId, coverUrl: '', autoColor: '', coverAspect: null, lookupVersion: LOOKUP_VERSION };
+      if (r.pages && !book.pages) patch.pages = r.pages;
+      if (r.dimensions) patch.dimensions = r.dimensions;
+      store.updateBook(bookId, patch);
+      m.close();
+      toast('Cover updated.');
+    });
+    showResults(input.value.trim());
   }
 
   // ---------- add book ----------

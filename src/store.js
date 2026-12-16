@@ -122,6 +122,7 @@ function normalize(data) {
     // Appearance
     coverUrl: b.coverUrl || '', // explicit cover (URL or uploaded data URL)
     coverId: b.coverId ?? null, // Open Library cover id; 0 = looked up, none found
+    lookupVersion: b.lookupVersion || 0, // which version of the cover search last ran
     spineImage: b.spineImage || '', // uploaded spine photo (data URL)
     spineColor: b.spineColor || '', // manual colour override
     autoColor: b.autoColor || '', // colour sampled from the cover

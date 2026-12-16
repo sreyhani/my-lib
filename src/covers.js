@@ -9,10 +9,138 @@ export function coverSrc(book, size = 'M') {
   return '';
 }
 
-async function getJson(url) {
-  const res = await fetch(url);
-  if (!res.ok) throw new Error(`${res.status} ${url}`);
-  return res.json();
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+/** JSON from Open Library; null when it isn't in the catalogue. Backs off when rate-limited. */
+async function getJson(url, retries = 3) {
+  for (let i = 0; ; i++) {
+    let res;
+    try {
+      res = await fetch(url);
+    } catch (err) {
+      if (i >= retries) throw err;
+      await sleep(1500 * 2 ** i);
+      continue;
+    }
+    if (res.ok) return res.json();
+    if (res.status === 404) return null;
+    if ((res.status === 429 || res.status >= 500) && i < retries) {
+      await sleep(2000 * 2 ** i);
+      continue;
+    }
+    throw new Error(`${res.status} ${url}`);
+  }
+}
+
+// ---------- matching titles and authors loosely ----------
+
+/**
+ * Lowercase, no accents or punctuation: "Brontë's  Jane-Eyre!" → "brontes jane eyre".
+ * Letters of every script are kept, so Persian, Cyrillic, etc. titles still compare.
+ */
+export const norm = (s = '') =>
+  s
+    .normalize('NFD')
+    .replace(/[̀-ͯ]/g, '')
+    .toLowerCase()
+    .replace(/&/g, ' and ')
+    .replace(/['’]/g, '')
+    .replace(/[^\p{L}\p{N}]+/gu, ' ')
+    .trim();
+
+/** Drops Goodreads' trailing "(Series, #2)" and similar. */
+export const cleanTitle = (t = '') => t.replace(/\s*\([^()]*\)\s*$/, '').trim();
+/** The title without its subtitle: "Sapiens: A Brief History…" → "Sapiens". */
+export const shortTitle = (t = '') => cleanTitle(t).split(/:|\s[-–—]\s/)[0].trim();
+/** Surname, so "J.R.R. Tolkien" and "J. R. R. Tolkien" both become "tolkien". */
+export const lastName = (a = '') => {
+  const words = norm(a).split(' ').filter((w) => !/^(jr|sr|ii|iii|iv|phd)$/.test(w));
+  return words[words.length - 1] || '';
+};
+
+export function titleMatches(found = '', wanted = '') {
+  const a = norm(shortTitle(found));
+  const b = norm(shortTitle(wanted));
+  if (!a || !b) return false;
+  return a === b || a.startsWith(b + ' ') || b.startsWith(a + ' ') || norm(found) === norm(wanted);
+}
+
+const authorMatches = (names = [], last) => !!last && names.some((n) => norm(n).split(' ').includes(last));
+
+const SEARCH_FIELDS = 'key,title,author_name,cover_i,number_of_pages_median,first_publish_year,edition_count';
+
+async function search(params, limit = 10) {
+  const q = new URLSearchParams({ ...params, fields: SEARCH_FIELDS, limit: String(limit) });
+  return (await getJson(`${OL}/search.json?${q}`))?.docs || [];
+}
+
+/** Tries progressively looser searches; returns the best doc with a cover, or null. */
+async function searchBest(book) {
+  const full = cleanTitle(book.title);
+  const short = shortTitle(book.title);
+  const last = lastName(book.author);
+  const attempts = [
+    { params: { title: full, ...(last && { author: last }) } },
+    { params: { title: short, ...(last && { author: last }) } },
+    { params: { q: `${short} ${last}`.trim() }, needTitle: true },
+    { params: { title: short }, needTitle: true, needAuthor: true },
+  ];
+  const tried = new Set();
+  for (const { params, needTitle, needAuthor } of attempts) {
+    const key = JSON.stringify(params);
+    if (tried.has(key)) continue;
+    tried.add(key);
+    let best = null;
+    let bestScore = -1;
+    for (const d of await search(params)) {
+      if (!d.cover_i) continue;
+      const t = titleMatches(d.title, book.title);
+      const a = authorMatches(d.author_name, last);
+      if ((needTitle && !t) || (needAuthor && last && !a)) continue;
+      const score = (t ? 2 : 0) + (a ? 1 : 0);
+      if (score > bestScore) [best, bestScore] = [d, score];
+    }
+    if (best) return best;
+  }
+  return null;
+}
+
+// ---------- for choosing a cover by hand ----------
+
+/** Works matching a free-text search, each with a cover. */
+export async function searchCovers(query) {
+  const docs = await search({ q: query }, 30);
+  return docs
+    .filter((d) => d.cover_i)
+    .map((d) => ({
+      coverId: d.cover_i,
+      title: d.title,
+      author: d.author_name?.[0] || '',
+      year: d.first_publish_year || '',
+      workKey: d.key,
+      editions: d.edition_count || 0,
+    }));
+}
+
+/** Every distinct edition cover of one work, to find the copy on your shelf. */
+export async function editionCovers(workKey) {
+  const res = await getJson(`${OL}${workKey}/editions.json?limit=200`);
+  const seen = new Set();
+  const out = [];
+  for (const e of res?.entries || []) {
+    const coverId = (e.covers || []).find((c) => c > 0);
+    if (!coverId || seen.has(coverId)) continue;
+    seen.add(coverId);
+    out.push({
+      coverId,
+      title: e.title,
+      publisher: e.publishers?.[0] || '',
+      year: (e.publish_date || '').match(/\d{4}/)?.[0] || '',
+      pages: e.number_of_pages || null,
+      dimensions: parseDimensions(e.physical_dimensions),
+    });
+  }
+  return out;
 }
 
 /** "20.3 x 13.3 x 2.5 centimeters" → { h, w, t } in metres. */
@@ -26,40 +154,42 @@ export function parseDimensions(s) {
   return { h, w, t };
 }
 
-/** Returns a patch for the book: always sets coverId (0 = nothing found). */
+/** Bump when the lookup gets smarter: books it missed before are tried again. */
+export const LOOKUP_VERSION = 3;
+
+/** Returns a patch for the book: always sets coverId (0 = nothing found), or null on network trouble. */
 export async function lookupBook(book) {
-  const patch = { coverId: 0 };
-  if (book.isbn) {
-    try {
+  const patch = { coverId: 0, lookupVersion: LOOKUP_VERSION };
+  try {
+    if (book.isbn) {
       // The exact edition: its cover matches the copy on your shelf.
       const ed = await getJson(`${OL}/isbn/${encodeURIComponent(book.isbn)}.json`);
-      const cover = (ed.covers || []).find((c) => c > 0);
-      if (cover) patch.coverId = cover;
-      if (!book.pages && ed.number_of_pages) patch.pages = ed.number_of_pages;
-      const dims = parseDimensions(ed.physical_dimensions);
-      if (dims) patch.dimensions = dims;
-    } catch {
-      /* fall through to search */
+      if (ed) {
+        const cover = (ed.covers || []).find((c) => c > 0);
+        if (cover) patch.coverId = cover;
+        if (!book.pages && ed.number_of_pages) patch.pages = ed.number_of_pages;
+        const dims = parseDimensions(ed.physical_dimensions);
+        if (dims) patch.dimensions = dims;
+        // No photo of this edition: use the book's main cover instead.
+        if (!patch.coverId && ed.works?.[0]?.key) {
+          const work = await getJson(`${OL}${ed.works[0].key}.json`);
+          const workCover = (work?.covers || []).find((c) => c > 0);
+          if (workCover) patch.coverId = workCover;
+        }
+      }
     }
-  }
-  if (!patch.coverId && book.title) {
-    try {
-      const q = new URLSearchParams({
-        title: book.title.replace(/\s*\(.*?\)\s*$/, ''), // drop Goodreads "(Series, #2)"
-        fields: 'cover_i,author_name,number_of_pages_median,first_publish_year',
-        limit: '5',
-      });
-      if (book.author) q.set('author', book.author);
-      const res = await getJson(`${OL}/search.json?${q}`);
-      const hit = (res.docs || []).find((d) => d.cover_i) || res.docs?.[0];
-      if (hit?.cover_i) patch.coverId = hit.cover_i;
-      if (!book.pages && !patch.pages && hit?.number_of_pages_median) patch.pages = hit.number_of_pages_median;
-      if (!book.author && hit?.author_name?.[0]) patch.author = hit.author_name[0];
-      if (!book.year && hit?.first_publish_year) patch.year = hit.first_publish_year;
-    } catch (err) {
-      console.warn('Open Library lookup failed for', book.title, err);
-      return null; // network problem: try again next time
+    if (!patch.coverId && book.title) {
+      const hit = await searchBest(book);
+      if (hit) {
+        patch.coverId = hit.cover_i;
+        if (!book.pages && !patch.pages && hit.number_of_pages_median) patch.pages = hit.number_of_pages_median;
+        if (!book.author && hit.author_name?.[0]) patch.author = hit.author_name[0];
+        if (!book.year && hit.first_publish_year) patch.year = hit.first_publish_year;
+      }
     }
+  } catch (err) {
+    console.warn('Open Library lookup failed for', book.title, err);
+    return null; // network trouble: try again next visit
   }
   return patch;
 }
